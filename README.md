@@ -29,7 +29,7 @@ Android 本地音乐播放器（MVP），纯本地播放，无联网上传。
 - 新功能：升 minor（`1.0 → 1.1`）
 - 优化 / 修 bug：升 patch（`1.0 → 1.0.1`）
 
-版本对照：1.0 = versionCode 1。
+版本对照：1.0 = versionCode 1，1.1 = versionCode 2。
 
 ## 下载
 

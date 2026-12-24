@@ -42,8 +42,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public class MainActivity extends Activity {
 
@@ -160,16 +162,29 @@ public class MainActivity extends Activity {
             String stateStr = prefs.getString("playback_state", "");
             if (stateStr == null || stateStr.isEmpty()) return;
             JSONObject st = new JSONObject(stateStr);
-            JSONArray ua = st.optJSONArray("uris");
-            JSONArray ta = st.optJSONArray("titles");
-            if (ua == null || ua.length() == 0) return;
+            // 新版状态：queue 为当前载入服务的队列，curUri 为正在播放的音频
+            JSONArray qa = st.optJSONArray("queue");
+            if (qa == null || qa.length() == 0) return;
+            Map<String, String> nameMap = new HashMap<>();
+            JSONArray all = st.optJSONArray("allSongs");
+            if (all != null) {
+                for (int i = 0; i < all.length(); i++) {
+                    JSONObject o = all.optJSONObject(i);
+                    if (o != null) nameMap.put(o.optString("uri", ""), o.optString("name", ""));
+                }
+            }
             List<String> uris = new ArrayList<>();
             List<String> titles = new ArrayList<>();
-            for (int i = 0; i < ua.length(); i++) {
-                uris.add(ua.getString(i));
-                titles.add(i < ta.length() ? ta.getString(i) : ("歌曲 " + (i + 1)));
+            for (int i = 0; i < qa.length(); i++) {
+                String u = qa.getString(i);
+                uris.add(u);
+                String n = nameMap.get(u);
+                if (n == null || n.isEmpty()) n = u.substring(u.lastIndexOf('/') + 1);
+                titles.add(n);
             }
-            int idx = st.optInt("index", 0);
+            String curUri = st.optString("curUri", "");
+            int idx = curUri.isEmpty() ? 0 : uris.indexOf(curUri);
+            if (idx < 0) idx = 0;
             String mode = st.optString("mode", PlaybackService.MODE_SEQUENCE);
             int pos = st.optInt("position", 0);
             // Defer until service has been created by the first cmd
