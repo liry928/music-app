@@ -42,10 +42,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 public class MainActivity extends Activity {
 
@@ -79,7 +77,6 @@ public class MainActivity extends Activity {
             JSONObject o = new JSONObject();
             try {
                 o.put("event", event);
-                o.put("index", intent.getIntExtra("index", -1));
                 o.put("position", intent.getIntExtra("position", 0));
                 o.put("duration", intent.getIntExtra("duration", 0));
                 o.put("playing", intent.getBooleanExtra("playing", false));
@@ -89,6 +86,20 @@ public class MainActivity extends Activity {
                 o.put("uri", u == null ? "" : u);
                 String t = intent.getStringExtra("title");
                 o.put("title", t == null ? "" : t);
+                if (!"tick".equals(event)) {
+                    o.put("baseIndex", intent.getIntExtra("baseIndex", -1));
+                    o.put("curFromUpNext", intent.getBooleanExtra("curFromUpNext", false));
+                    o.put("orphan", intent.getBooleanExtra("orphan", false));
+                    o.put("baseNextRandom", intent.getBooleanExtra("baseNextRandom", false));
+                    String base = intent.getStringExtra("base");
+                    o.put("base", base == null ? "[]" : base);
+                    String baseTitles = intent.getStringExtra("baseTitles");
+                    o.put("baseTitles", baseTitles == null ? "[]" : baseTitles);
+                    String upNext = intent.getStringExtra("upNext");
+                    o.put("upNext", upNext == null ? "[]" : upNext);
+                    String upNextTitles = intent.getStringExtra("upNextTitles");
+                    o.put("upNextTitles", upNextTitles == null ? "[]" : upNextTitles);
+                }
             } catch (Exception ignored) {}
             webView.evaluateJavascript("window.__onPlaybackState(" + jsQuote(o.toString()) + ");", null);
         }
@@ -130,7 +141,8 @@ public class MainActivity extends Activity {
         IntentFilter filter = new IntentFilter(PlaybackService.STATE_EVENT);
         registerReceiver(stateReceiver, filter);
 
-        restorePlayback();
+        // 播放状态由服务自己持久化并恢复；JS 侧的目录/歌单数据另行恢复
+        PlaybackService.cmd(this, "restore", "");
         checkForUpdate(true);
     }
 
@@ -155,52 +167,6 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         try { unregisterReceiver(stateReceiver); } catch (Exception ignored) {}
         super.onDestroy();
-    }
-
-    private void restorePlayback() {
-        try {
-            String stateStr = prefs.getString("playback_state", "");
-            if (stateStr == null || stateStr.isEmpty()) return;
-            JSONObject st = new JSONObject(stateStr);
-            // 新版状态：queue 为当前载入服务的队列，curUri 为正在播放的音频
-            JSONArray qa = st.optJSONArray("queue");
-            if (qa == null || qa.length() == 0) return;
-            Map<String, String> nameMap = new HashMap<>();
-            JSONArray all = st.optJSONArray("allSongs");
-            if (all != null) {
-                for (int i = 0; i < all.length(); i++) {
-                    JSONObject o = all.optJSONObject(i);
-                    if (o != null) nameMap.put(o.optString("uri", ""), o.optString("name", ""));
-                }
-            }
-            List<String> uris = new ArrayList<>();
-            List<String> titles = new ArrayList<>();
-            for (int i = 0; i < qa.length(); i++) {
-                String u = qa.getString(i);
-                uris.add(u);
-                String n = nameMap.get(u);
-                if (n == null || n.isEmpty()) n = u.substring(u.lastIndexOf('/') + 1);
-                titles.add(n);
-            }
-            String curUri = st.optString("curUri", "");
-            int idx = curUri.isEmpty() ? 0 : uris.indexOf(curUri);
-            if (idx < 0) idx = 0;
-            String mode = st.optString("mode", PlaybackService.MODE_SEQUENCE);
-            int pos = st.optInt("position", 0);
-            // Defer until service has been created by the first cmd
-            PlaybackService.cmd(this, "state", "");
-            final List<String> fu = uris, ft = titles;
-            final int fi = idx, fp = pos;
-            final String fm = mode;
-            uiHandler.postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    PlaybackService.configure(fu, ft, fi, fm, false);
-                    if (fp > 0) PlaybackService.cmd(MainActivity.this, "seek", String.valueOf(fp));
-                }
-            }, 200);
-        } catch (Exception ignored) {
-        }
     }
 
     // ==================== Directory scan ====================
@@ -253,7 +219,7 @@ public class MainActivity extends Activity {
             Collections.sort(found, new Comparator<String[]>() {
                 @Override
                 public int compare(String[] a, String[] b) {
-                    return a[1].compareToIgnoreCase(b[1]);
+                    return naturalCompare(a[1], b[1]);
                 }
             });
             for (String[] f : found) {
@@ -275,6 +241,46 @@ public class MainActivity extends Activity {
             if (lower.endsWith(ext)) return true;
         }
         return false;
+    }
+
+    /**
+     * 自然排序：把文件名里的连续数字当数值比较，避免 p142 排在 p22 前面。
+     * 字母不分大小写；数字相同时（如 p01 与 p1）再比完整字符。
+     */
+    static int naturalCompare(String a, String b) {
+        if (a == null) a = "";
+        if (b == null) b = "";
+        int i = 0, j = 0;
+        while (i < a.length() && j < b.length()) {
+            char ca = a.charAt(i), cb = b.charAt(j);
+            boolean da = Character.isDigit(ca), db = Character.isDigit(cb);
+            if (da && db) {
+                int si = i, sj = j;
+                while (i < a.length() && Character.isDigit(a.charAt(i))) i++;
+                while (j < b.length() && Character.isDigit(b.charAt(j))) j++;
+                String na = stripLeadingZeros(a.substring(si, i));
+                String nb = stripLeadingZeros(b.substring(sj, j));
+                if (na.length() != nb.length()) return na.length() < nb.length() ? -1 : 1;
+                int c = na.compareTo(nb);
+                if (c != 0) return c;
+            } else if (da != db) {
+                return da ? -1 : 1;   // 数字排在字母前
+            } else {
+                char la = Character.toLowerCase(ca), lb = Character.toLowerCase(cb);
+                if (la != lb) return la < lb ? -1 : 1;
+                i++;
+                j++;
+            }
+        }
+        if (i < a.length()) return 1;
+        if (j < b.length()) return -1;
+        return a.compareTo(b);
+    }
+
+    private static String stripLeadingZeros(String s) {
+        int k = 0;
+        while (k < s.length() - 1 && s.charAt(k) == '0') k++;
+        return s.substring(k);
     }
 
     private static String jsQuote(String s) {
@@ -714,12 +720,12 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String getState() {
-            return prefs.getString("playback_state", "{}");
+            return prefs.getString("ui_state", "{}");
         }
 
         @JavascriptInterface
         public void saveState(String json) {
-            prefs.edit().putString("playback_state", json == null ? "{}" : json).apply();
+            prefs.edit().putString("ui_state", json == null ? "{}" : json).apply();
         }
 
         @JavascriptInterface
@@ -730,6 +736,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void playList(String json) {
             PlaybackService.cmd(MainActivity.this, "setList", json == null ? "{}" : json);
+        }
+
+        @JavascriptInterface
+        public void insertNext(String json) {
+            PlaybackService.cmd(MainActivity.this, "insertNext", json == null ? "{}" : json);
         }
 
         @JavascriptInterface
@@ -784,7 +795,8 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         webView.evaluateJavascript(
                 "(function(){var m=document.getElementById('modalAbout');" +
-                "if(m&&m.className.indexOf('show')>=0){m.className='modal-overlay center';return '1';}" +
+                "if(m&&m.className.indexOf('show')>=0){closeAbout();return '1';}" +
+                "if(window.__handleBack&&window.__handleBack()){return '1';}" +
                 "return '0';})()",
                 new android.webkit.ValueCallback<String>() {
                     @Override

@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.AudioAttributes;
@@ -14,7 +15,6 @@ import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaMetadataRetriever;
 import android.media.MediaPlayer;
-import android.media.session.MediaController;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.net.Uri;
@@ -25,14 +25,20 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.widget.Toast;
 
-import java.io.IOException;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
 /**
- * Foreground service that owns MediaPlayer, MediaSession and notification controls.
- * The JS bridge talks to it through static commands; state is broadcast back to MainActivity.
+ * 前台服务：持有 MediaPlayer、MediaSession 与通知栏控制。
+ *
+ * 队列模型：
+ *   base   —— 当前播放列表（从哪个列表点歌，就把那个列表整个装进来），显示顺序始终保持原顺序
+ *   upNext —— 「下一首播放」插队队列，插到当前歌曲后面，一定按插入顺序播放
+ * 单曲循环只重复当前歌曲；随机模式只在需要从 base 取歌时随机，插队的歌不受影响。
  */
 public class PlaybackService extends Service {
 
@@ -41,6 +47,8 @@ public class PlaybackService extends Service {
     public static final String EXTRA_ARG = "arg";
     public static final String STATE_EVENT = "com.liry.music.STATE";
     public static final String EXTRA_EVENT = "event";
+    public static final String PREF_NAME = "music_prefs";
+    public static final String PREF_STATE = "service_state";
 
     private static final String CHANNEL_ID = "music_playback";
     private static final int NOTIF_ID = 1001;
@@ -64,33 +72,29 @@ public class PlaybackService extends Service {
         }
     };
 
-    private List<String> uris = new ArrayList<>();
-    private List<String> titles = new ArrayList<>();
-    private int index = -1;
+    private List<String> baseUris = new ArrayList<>();
+    private List<String> baseTitles = new ArrayList<>();
+    private List<String> upNextUris = new ArrayList<>();
+    private List<String> upNextTitles = new ArrayList<>();
+    private int baseIndex = -1;          // 当前播放的 base 下标；播放插队歌曲或已被移除时为 -1
+    private int baseNext = 0;            // 顺序模式下，base 中下一首的下标
+    private boolean baseNextRandom = false;
+    private int lastBaseIndex = -1;      // 最近一次播放的 base 下标，随机时用来避免重复
+    private boolean curFromUpNext = false;
+    private boolean orphan = false;      // 当前歌曲已从 base 移除，但仍继续播完
+    private String curUri = "";
+    private String curTitle = "";
     private String mode = MODE_SEQUENCE;
     private boolean playing = false;
     private boolean seeking = false;
     private boolean pauseByFocusLoss = false;
+    private boolean foregroundStarted = false;
     private int duration = 0;
     private int position = 0;
     private final Random random = new Random();
-    private int lastShuffled = -1;
 
     public static boolean isRunning() {
         return instance != null;
-    }
-
-    /** Called by MainActivity when it restores saved state on startup. */
-    public static void configure(List<String> uris, List<String> titles, int index, String mode, boolean autoPlay) {
-        PlaybackService s = instance;
-        if (s == null) return;
-        synchronized (s) {
-            s.uris = new ArrayList<>(uris);
-            s.titles = new ArrayList<>(titles);
-            s.mode = mode;
-            s.index = -1;
-            if (index != -1 && index < s.uris.size()) s.load(index, autoPlay);
-        }
     }
 
     public static void cmd(Context ctx, String command, String arg) {
@@ -137,10 +141,11 @@ public class PlaybackService extends Service {
             public void onCompletion(MediaPlayer mp) {
                 synchronized (PlaybackService.this) {
                     if (MODE_SINGLE.equals(mode)) {
-                        position = 0;
-                        playCurrent();
+                        loadCurrent(true, 0);   // 单曲循环：永远重复当前这首
+                    } else if (!upNextUris.isEmpty()) {
+                        playUpNextHead(true);
                     } else {
-                        next(true);
+                        playBaseNext(true);
                     }
                 }
             }
@@ -175,7 +180,7 @@ public class PlaybackService extends Service {
             @Override public void onPlay() { synchronized (PlaybackService.this) { setPlaying(true); } }
             @Override public void onPause() { synchronized (PlaybackService.this) { setPlaying(false); } }
             @Override public void onStop() { synchronized (PlaybackService.this) { setPlaying(false); } }
-            @Override public void onSkipToNext() { synchronized (PlaybackService.this) { next(true); } }
+            @Override public void onSkipToNext() { synchronized (PlaybackService.this) { next(); } }
             @Override public void onSkipToPrevious() { synchronized (PlaybackService.this) { prev(); } }
             @Override public void onSeekTo(long pos) { synchronized (PlaybackService.this) { seek((int) pos); } }
         });
@@ -194,6 +199,8 @@ public class PlaybackService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        // startForegroundService 后必须 5 秒内进前台，先补一条通知
+        if (!foregroundStarted) updateNotification();
         if (intent != null && ACTION_CMD.equals(intent.getAction())) {
             handle(intent.getStringExtra(EXTRA_CMD), intent.getStringExtra(EXTRA_ARG));
         }
@@ -205,99 +212,277 @@ public class PlaybackService extends Service {
             if (cmd == null) return;
             if ("setList".equals(cmd)) {
                 try {
-                    org.json.JSONObject o = new org.json.JSONObject(arg);
-                    org.json.JSONArray ua = o.getJSONArray("uris");
-                    org.json.JSONArray ta = o.getJSONArray("titles");
-                    List<String> nu = new ArrayList<>();
-                    List<String> nt = new ArrayList<>();
-                    for (int i = 0; i < ua.length(); i++) {
-                        nu.add(ua.getString(i));
-                        nt.add(i < ta.length() ? ta.getString(i) : ("歌曲 " + (i + 1)));
-                    }
-                    uris = nu;
-                    titles = nt;
+                    JSONObject o = new JSONObject(arg);
+                    baseUris = toList(o.optJSONArray("uris"));
+                    baseTitles = toList(o.optJSONArray("titles"));
+                    upNextUris = new ArrayList<>();
+                    upNextTitles = new ArrayList<>();
                     mode = o.optString("mode", mode);
-                    int idx = o.optInt("index", index);
-                    boolean autoPlay = o.optBoolean("autoPlay", false);
-                    if (idx >= 0 && idx < uris.size()) {
-                        load(idx, autoPlay);
-                    } else {
+                    int idx = o.optInt("index", 0);
+                    boolean autoPlay = o.optBoolean("autoPlay", true);
+                    if (baseUris.isEmpty()) {
                         stopPlayback();
                         emitState("track");
+                    } else {
+                        playBase(Math.max(0, Math.min(idx, baseUris.size() - 1)), autoPlay);
                     }
                 } catch (Exception e) {
                     emitState("error");
                 }
-            } else if ("playIndex".equals(cmd)) {
+            } else if ("playAt".equals(cmd)) {
+                try { playBase(Integer.parseInt(arg), true); } catch (Exception ignored) {}
+            } else if ("playUpNextAt".equals(cmd)) {
+                try { playUpNextAt(Integer.parseInt(arg)); } catch (Exception ignored) {}
+            } else if ("insertNext".equals(cmd)) {
                 try {
-                    int idx = Integer.parseInt(arg);
-                    if (idx >= 0 && idx < uris.size()) load(idx, true);
-                } catch (Exception ignored) {}
+                    JSONObject o = new JSONObject(arg);
+                    JSONArray items = o.optJSONArray("items");
+                    int n = 0;
+                    if (items != null) {
+                        for (int i = 0; i < items.length(); i++) {
+                            JSONObject it = items.optJSONObject(i);
+                            if (it == null) continue;
+                            String u = it.optString("uri", "");
+                            if (u.isEmpty()) continue;
+                            upNextUris.add(u);
+                            upNextTitles.add(it.optString("title", ""));
+                            n++;
+                        }
+                    }
+                    if (n > 0) {
+                        if (curUri.isEmpty()) {
+                            // 当前没有在播的歌：直接播插队的第一首
+                            if (!upNextUris.isEmpty()) playUpNextHead(true);
+                            else if (!baseUris.isEmpty()) playBaseNext(true);
+                        } else {
+                            // 不重载播放器，音乐继续播
+                            emitState("queue");
+                        }
+                    }
+                } catch (Exception e) {
+                    emitState("error");
+                }
+            } else if ("removeBase".equals(cmd)) {
+                removeBase(arg);
+            } else if ("removeUpNext".equals(cmd)) {
+                int i = upNextUris.indexOf(arg);
+                if (i >= 0) {
+                    upNextUris.remove(i);
+                    upNextTitles.remove(i);
+                    emitState("queue");
+                }
+            } else if ("clearQueue".equals(cmd)) {
+                baseUris = new ArrayList<>();
+                baseTitles = new ArrayList<>();
+                upNextUris = new ArrayList<>();
+                upNextTitles = new ArrayList<>();
+                baseIndex = -1;
+                baseNext = 0;
+                baseNextRandom = false;
+                lastBaseIndex = -1;
+                if (!curUri.isEmpty()) {
+                    orphan = true;
+                    curFromUpNext = false;
+                }
+                emitState("queue");
             } else if ("playPause".equals(cmd)) {
-                if (index < 0 && !uris.isEmpty()) load(0, true);
-                else setPlaying(!playing);
+                setPlaying(!playing);
             } else if ("pause".equals(cmd)) {
                 setPlaying(false);
             } else if ("next".equals(cmd)) {
-                next(false);
+                next();
             } else if ("prev".equals(cmd)) {
                 prev();
             } else if ("seek".equals(cmd)) {
                 try { seek(Integer.parseInt(arg)); } catch (Exception ignored) {}
             } else if ("setMode".equals(cmd)) {
                 mode = arg;
+                if (!curFromUpNext && baseIndex >= 0) computeBaseNext(baseIndex);
                 emitState("mode");
             } else if ("stop".equals(cmd)) {
                 setPlaying(false);
                 stopForeground(true);
+                foregroundStarted = false;
                 stopSelf();
             } else if ("state".equals(cmd)) {
                 emitState("state");
+            } else if ("restore".equals(cmd)) {
+                applyRestore();
             }
         }
     }
 
-    private void load(int idx, boolean autoPlay) {
-        if (idx < 0 || idx >= uris.size()) return;
-        index = idx;
+    private static List<String> toList(JSONArray a) {
+        List<String> out = new ArrayList<>();
+        if (a == null) return out;
+        for (int i = 0; i < a.length(); i++) out.add(a.optString(i, ""));
+        return out;
+    }
+
+    // ==================== 播放控制 ====================
+
+    private void computeBaseNext(int idx) {
+        if (baseUris.isEmpty()) {
+            baseNext = 0;
+            baseNextRandom = false;
+            return;
+        }
+        if (MODE_SHUFFLE.equals(mode)) {
+            baseNextRandom = true;
+            baseNext = idx;
+        } else {
+            baseNextRandom = false;
+            baseNext = (idx + 1) % baseUris.size();
+        }
+    }
+
+    private void playBase(int idx, boolean autoPlay) {
+        if (idx < 0 || idx >= baseUris.size()) return;
+        baseIndex = idx;
+        lastBaseIndex = idx;
+        curFromUpNext = false;
+        orphan = false;
+        curUri = baseUris.get(idx);
+        curTitle = baseTitles.get(idx);
+        computeBaseNext(idx);
+        loadCurrent(autoPlay, 0);
+    }
+
+    private void playUpNextHead(boolean autoPlay) {
+        if (upNextUris.isEmpty()) return;
+        String u = upNextUris.remove(0);
+        String t = upNextTitles.remove(0);
+        curFromUpNext = true;
+        orphan = false;
+        baseIndex = -1;
+        curUri = u;
+        curTitle = t;
+        loadCurrent(autoPlay, 0);
+    }
+
+    private void playUpNextAt(int idx) {
+        if (idx < 0 || idx >= upNextUris.size()) return;
+        String u = upNextUris.remove(idx);
+        String t = upNextTitles.remove(idx);
+        curFromUpNext = true;
+        orphan = false;
+        baseIndex = -1;
+        curUri = u;
+        curTitle = t;
+        loadCurrent(true, 0);
+    }
+
+    private void playBaseNext(boolean autoPlay) {
+        if (baseUris.isEmpty()) {
+            finishQueue();
+            return;
+        }
+        int idx;
+        if (baseNextRandom && baseUris.size() > 1) {
+            int guard = 0;
+            do {
+                idx = random.nextInt(baseUris.size());
+                guard++;
+            } while (idx == lastBaseIndex && guard < 12);
+        } else {
+            idx = baseNext;
+            if (idx < 0 || idx >= baseUris.size()) idx = 0;
+        }
+        playBase(idx, autoPlay);
+    }
+
+    private void next() {
+        if (!upNextUris.isEmpty()) {
+            playUpNextHead(true);
+        } else if (!baseUris.isEmpty()) {
+            playBaseNext(true);
+        } else {
+            finishQueue();
+        }
+    }
+
+    private void prev() {
+        if (player != null && !seeking && getCurrentPosition() > 3000) {
+            seek(0);
+            return;
+        }
+        if (baseUris.isEmpty()) {
+            if (!curUri.isEmpty()) loadCurrent(playing, 0);
+            return;
+        }
+        int target = lastBaseIndex - 1;
+        if (target < 0) target = baseUris.size() - 1;
+        playBase(target, playing);
+    }
+
+    private void removeBase(String uri) {
+        int idx = baseUris.indexOf(uri);
+        if (idx < 0) return;
+        baseUris.remove(idx);
+        if (idx < baseTitles.size()) baseTitles.remove(idx);
+        if (!curFromUpNext && idx == baseIndex) {
+            orphan = true;      // 正在播的歌被移出列表：播完再走
+            baseIndex = -1;
+        } else if (idx < baseIndex) {
+            baseIndex--;
+        }
+        if (idx < lastBaseIndex) lastBaseIndex--;
+        else if (idx == lastBaseIndex) lastBaseIndex = -1;
+        if (!baseNextRandom) {
+            if (idx < baseNext) baseNext--;
+            if (baseNext >= baseUris.size()) baseNext = 0;
+        }
+        emitState("queue");
+    }
+
+    private void finishQueue() {
+        stopPlayback();
+        emitState("track");
+        updateNotification();
+    }
+
+    private void stopPlayback() {
+        try {
+            if (player.isPlaying()) player.stop();
+            player.reset();
+        } catch (Exception ignored) {}
+        playing = false;
+        seeking = false;
+        baseIndex = -1;
+        curFromUpNext = false;
+        orphan = false;
+        curUri = "";
+        curTitle = "";
         position = 0;
         duration = 0;
+        abandonFocus();
+    }
+
+    private void loadCurrent(boolean autoPlay, int startPos) {
         playing = autoPlay;
         seeking = true;
-        lastShuffled = idx;
+        position = startPos;
+        duration = 0;
         try {
             player.reset();
-            player.setDataSource(this, Uri.parse(uris.get(idx)));
+            player.setDataSource(this, Uri.parse(curUri));
             player.prepareAsync();
-        } catch (IOException e) {
+        } catch (Exception e) {
             seeking = false;
             playing = false;
             emitState("error");
+            return;
         }
         emitState("track");
         updateNotification();
     }
 
-    private void playCurrent() {
-        if (index < 0 || index >= uris.size()) return;
-        seeking = true;
-        position = 0;
-        try {
-            player.reset();
-            player.setDataSource(this, Uri.parse(uris.get(index)));
-            player.prepareAsync();
-        } catch (Exception e) {
-            seeking = false;
-            playing = false;
-        }
-    }
-
     private void setPlaying(boolean want) {
-        if (index < 0 && !uris.isEmpty()) {
-            load(0, want);
+        if (curUri.isEmpty()) {
+            if (!upNextUris.isEmpty()) playUpNextHead(want);
+            else if (!baseUris.isEmpty()) playBaseNext(want);
             return;
         }
-        if (player == null || index < 0) return;
         if (want) {
             requestFocus();
             try {
@@ -326,7 +511,7 @@ public class PlaybackService extends Service {
     }
 
     private void seek(int pos) {
-        if (index < 0) return;
+        if (curUri.isEmpty()) return;
         position = Math.max(0, pos);
         try {
             if (!seeking) player.seekTo(position);
@@ -334,45 +519,7 @@ public class PlaybackService extends Service {
         emitState("seek");
     }
 
-    private void next(boolean fromCompletion) {
-        if (uris.isEmpty()) return;
-        int target;
-        if (MODE_SHUFFLE.equals(mode) && uris.size() > 1) {
-            int tries = 0;
-            do {
-                target = random.nextInt(uris.size());
-                tries++;
-            } while (target == lastShuffled && tries < 10);
-        } else {
-            target = index + 1;
-            if (target >= uris.size()) target = 0;
-        }
-        load(target, playing || !fromCompletion);
-    }
-
-    private void prev() {
-        if (uris.isEmpty()) return;
-        if (player != null && !seeking && player.getCurrentPosition() > 3000) {
-            seek(0);
-            return;
-        }
-        int target = index - 1;
-        if (target < 0) target = uris.size() - 1;
-        load(target, playing);
-    }
-
-    private void stopPlayback() {
-        try {
-            if (player.isPlaying()) player.stop();
-            player.reset();
-        } catch (Exception ignored) {}
-        playing = false;
-        seeking = false;
-        index = -1;
-        position = 0;
-        duration = 0;
-        abandonFocus();
-    }
+    // ==================== 音频焦点 ====================
 
     private void requestFocus() {
         if (audioManager == null) return;
@@ -421,20 +568,17 @@ public class PlaybackService extends Service {
         }
     }
 
-    private String currentTitle() {
-        if (index < 0 || index >= titles.size()) return "";
-        return titles.get(index);
-    }
+    // ==================== 通知 / 媒体会话 ====================
 
     private void updateMetadata() {
-        if (session == null || index < 0 || index >= uris.size()) return;
+        if (session == null || curUri.isEmpty()) return;
         android.media.MediaMetadata.Builder b = new android.media.MediaMetadata.Builder()
-                .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, currentTitle())
+                .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, curTitle)
                 .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, "本地音乐")
                 .putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, duration);
         try {
             MediaMetadataRetriever r = new MediaMetadataRetriever();
-            r.setDataSource(this, Uri.parse(uris.get(index)));
+            r.setDataSource(this, Uri.parse(curUri));
             byte[] art = r.getEmbeddedPicture();
             if (art != null) {
                 Bitmap bm = BitmapFactory.decodeByteArray(art, 0, art.length);
@@ -452,9 +596,8 @@ public class PlaybackService extends Service {
     private void updatePlaybackState() {
         if (session == null) return;
         int state = playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED;
-        long pos = getCurrentPosition();
         PlaybackState.Builder b = new PlaybackState.Builder()
-                .setState(state, pos, 1.0f)
+                .setState(state, getCurrentPosition(), 1.0f)
                 .setBufferedPosition(duration)
                 .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
                         | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT
@@ -463,7 +606,7 @@ public class PlaybackService extends Service {
     }
 
     private int getCurrentPosition() {
-        if (index < 0) return 0;
+        if (curUri.isEmpty()) return 0;
         if (seeking) return position;
         try {
             position = player.getCurrentPosition();
@@ -484,8 +627,8 @@ public class PlaybackService extends Service {
             b = new Notification.Builder(this);
         }
         b.setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle(currentTitle().isEmpty() ? "音乐" : currentTitle())
-                .setContentText(playing ? "正在播放" : "已暂停")
+                .setContentTitle(curTitle.isEmpty() ? "音乐" : curTitle)
+                .setContentText(playing ? "正在播放" : (curUri.isEmpty() ? "未播放" : "已暂停"))
                 .setContentIntent(pi)
                 .setOngoing(playing)
                 .setOnlyAlertOnce(true)
@@ -500,6 +643,7 @@ public class PlaybackService extends Service {
         Notification n = b.build();
         try {
             startForeground(NOTIF_ID, n);
+            foregroundStarted = true;
         } catch (Exception ignored) {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (nm != null) nm.notify(NOTIF_ID, n);
@@ -514,19 +658,88 @@ public class PlaybackService extends Service {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
+    // ==================== 状态广播 / 持久化 ====================
+
     private void emitState(String event) {
         updatePlaybackState();
+        boolean full = !"tick".equals(event);
         Intent i = new Intent(STATE_EVENT);
         i.setPackage(getPackageName());
         i.putExtra(EXTRA_EVENT, event);
-        i.putExtra("index", index);
         i.putExtra("position", getCurrentPosition());
         i.putExtra("duration", duration);
         i.putExtra("playing", playing);
         i.putExtra("mode", mode);
-        i.putExtra("uri", (index >= 0 && index < uris.size()) ? uris.get(index) : "");
-        i.putExtra("title", currentTitle());
+        i.putExtra("uri", curUri);
+        i.putExtra("title", curTitle);
+        if (full) {
+            i.putExtra("baseIndex", baseIndex);
+            i.putExtra("curFromUpNext", curFromUpNext);
+            i.putExtra("orphan", orphan);
+            i.putExtra("baseNextRandom", baseNextRandom);
+            i.putExtra("base", new JSONArray(baseUris).toString());
+            i.putExtra("baseTitles", new JSONArray(baseTitles).toString());
+            i.putExtra("upNext", new JSONArray(upNextUris).toString());
+            i.putExtra("upNextTitles", new JSONArray(upNextTitles).toString());
+            saveState();
+        }
         sendBroadcast(i);
+    }
+
+    private void saveState() {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("base", new JSONArray(baseUris));
+            o.put("baseTitles", new JSONArray(baseTitles));
+            o.put("upNext", new JSONArray(upNextUris));
+            o.put("upNextTitles", new JSONArray(upNextTitles));
+            o.put("baseIndex", baseIndex);
+            o.put("baseNext", baseNext);
+            o.put("baseNextRandom", baseNextRandom);
+            o.put("lastBaseIndex", lastBaseIndex);
+            o.put("curFromUpNext", curFromUpNext);
+            o.put("orphan", orphan);
+            o.put("curUri", curUri);
+            o.put("curTitle", curTitle);
+            o.put("mode", mode);
+            o.put("position", getCurrentPosition());
+            SharedPreferences sp = getSharedPreferences(PREF_NAME, MODE_PRIVATE);
+            sp.edit().putString(PREF_STATE, o.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void applyRestore() {
+        try {
+            SharedPreferences sp = getSharedPreferences(PREF_NAME, MODE_PRIVATE);
+            String s = sp.getString(PREF_STATE, "");
+            if (s == null || s.isEmpty()) {
+                emitState("state");
+                return;
+            }
+            JSONObject o = new JSONObject(s);
+            baseUris = toList(o.optJSONArray("base"));
+            baseTitles = toList(o.optJSONArray("baseTitles"));
+            upNextUris = toList(o.optJSONArray("upNext"));
+            upNextTitles = toList(o.optJSONArray("upNextTitles"));
+            baseIndex = o.optInt("baseIndex", -1);
+            baseNext = o.optInt("baseNext", 0);
+            baseNextRandom = o.optBoolean("baseNextRandom", false);
+            lastBaseIndex = o.optInt("lastBaseIndex", -1);
+            curFromUpNext = o.optBoolean("curFromUpNext", false);
+            orphan = o.optBoolean("orphan", false);
+            curUri = o.optString("curUri", "");
+            curTitle = o.optString("curTitle", "");
+            mode = o.optString("mode", MODE_SEQUENCE);
+            int pos = o.optInt("position", 0);
+            if (!curUri.isEmpty()) {
+                loadCurrent(false, pos);   // 恢复为暂停状态，等用户点播放
+            } else {
+                emitState("state");
+            }
+        } catch (Exception e) {
+            emitState("state");
+        }
     }
 
     @Override
@@ -537,6 +750,7 @@ public class PlaybackService extends Service {
     @Override
     public void onDestroy() {
         handler.removeCallbacks(ticker);
+        saveState();
         instance = null;
         try {
             if (player != null) {
