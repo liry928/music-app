@@ -1,0 +1,783 @@
+package com.liry.music;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.DocumentsContract;
+import android.provider.Settings;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.UnknownHostException;
+import java.net.ConnectException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+
+public class MainActivity extends Activity {
+
+    private static final int REQ_PICK_DIR = 1001;
+    private static final String REPO_API = "https://api.github.com/repos/liry928/music-app/releases/latest";
+    private static final String REPO_ATOM = "https://github.com/liry928/music-app/releases.atom";
+    private static final String REPO_DOWNLOAD_BASE = "https://github.com/liry928/music-app/releases/download/";
+    private static final String APK_ASSET_NAME = "music.apk";
+    private static final long MANUAL_CHECK_COOLDOWN_MS = 2500L;
+
+    private WebView webView;
+    private SharedPreferences prefs;
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private boolean isCheckingUpdate = false;
+    private boolean isDownloading = false;
+    private boolean pendingManualCheck = false;
+    private boolean pendingInstallAfterPermission = false;
+    private boolean pendingCleanup = false;
+    private long lastManualCheckAt = 0L;
+    private AlertDialog updateDialog = null;
+
+    private static final List<String> AUDIO_EXT = Arrays.asList(
+            ".m4a", ".mp3", ".flac", ".wav", ".ogg", ".aac", ".opus", ".wma", ".aiff", ".m4b");
+
+    private final BroadcastReceiver stateReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (!PlaybackService.STATE_EVENT.equals(intent.getAction())) return;
+            String event = intent.getStringExtra(PlaybackService.EXTRA_EVENT);
+            if (event == null) event = "state";
+            JSONObject o = new JSONObject();
+            try {
+                o.put("event", event);
+                o.put("index", intent.getIntExtra("index", -1));
+                o.put("position", intent.getIntExtra("position", 0));
+                o.put("duration", intent.getIntExtra("duration", 0));
+                o.put("playing", intent.getBooleanExtra("playing", false));
+                String m = intent.getStringExtra("mode");
+                o.put("mode", m == null ? "" : m);
+                String u = intent.getStringExtra("uri");
+                o.put("uri", u == null ? "" : u);
+                String t = intent.getStringExtra("title");
+                o.put("title", t == null ? "" : t);
+            } catch (Exception ignored) {}
+            webView.evaluateJavascript("window.__onPlaybackState(" + jsQuote(o.toString()) + ");", null);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        prefs = getSharedPreferences("music_prefs", MODE_PRIVATE);
+
+        webView = new WebView(this);
+        setContentView(webView);
+        WebSettings s = webView.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setUserAgentString(s.getUserAgentString() + " DiaryMusic/1.0");
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                String scheme = uri == null ? "" : uri.getScheme();
+                if ("http".equals(scheme) || "https".equals(scheme)) {
+                    try {
+                        Intent i = new Intent(Intent.ACTION_VIEW, uri);
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } catch (Exception ignored) {}
+                    return true;
+                }
+                return false;
+            }
+        });
+        webView.setWebChromeClient(new WebChromeClient());
+        webView.addJavascriptInterface(new Bridge(), "AndroidMusic");
+        webView.loadUrl("file:///android_asset/index.html");
+
+        IntentFilter filter = new IntentFilter(PlaybackService.STATE_EVENT);
+        registerReceiver(stateReceiver, filter);
+
+        restorePlayback();
+        checkForUpdate(true);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pendingCleanup) {
+            pendingCleanup = false;
+            cleanupUpdateCache();
+        }
+        if (pendingInstallAfterPermission && canInstallUnknownApps()) {
+            pendingInstallAfterPermission = false;
+            File f = updateApkFile();
+            if (f.exists()) installApk(f);
+        }
+        if (PlaybackService.isRunning()) {
+            PlaybackService.cmd(this, "state", "");
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        try { unregisterReceiver(stateReceiver); } catch (Exception ignored) {}
+        super.onDestroy();
+    }
+
+    private void restorePlayback() {
+        try {
+            String stateStr = prefs.getString("playback_state", "");
+            if (stateStr == null || stateStr.isEmpty()) return;
+            JSONObject st = new JSONObject(stateStr);
+            JSONArray ua = st.optJSONArray("uris");
+            JSONArray ta = st.optJSONArray("titles");
+            if (ua == null || ua.length() == 0) return;
+            List<String> uris = new ArrayList<>();
+            List<String> titles = new ArrayList<>();
+            for (int i = 0; i < ua.length(); i++) {
+                uris.add(ua.getString(i));
+                titles.add(i < ta.length() ? ta.getString(i) : ("歌曲 " + (i + 1)));
+            }
+            int idx = st.optInt("index", 0);
+            String mode = st.optString("mode", PlaybackService.MODE_SEQUENCE);
+            int pos = st.optInt("position", 0);
+            // Defer until service has been created by the first cmd
+            PlaybackService.cmd(this, "state", "");
+            final List<String> fu = uris, ft = titles;
+            final int fi = idx, fp = pos;
+            final String fm = mode;
+            uiHandler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    PlaybackService.configure(fu, ft, fi, fm, false);
+                    if (fp > 0) PlaybackService.cmd(MainActivity.this, "seek", String.valueOf(fp));
+                }
+            }, 200);
+        } catch (Exception ignored) {
+        }
+    }
+
+    // ==================== Directory scan ====================
+    private JSONArray scanAudioFiles() {
+        JSONArray result = new JSONArray();
+        String uriStr = prefs.getString("dir_uri", "");
+        if (uriStr.isEmpty()) return result;
+        try {
+            Uri treeUri = Uri.parse(uriStr);
+            Uri root = DocumentsContract.buildDocumentUriUsingTree(treeUri,
+                    DocumentsContract.getTreeDocumentId(treeUri));
+            List<Uri> dirs = new ArrayList<>();
+            dirs.add(root);
+            List<String[]> found = new ArrayList<>();
+            int guard = 0;
+            while (!dirs.isEmpty() && guard++ < 500) {
+                Uri dir = dirs.remove(0);
+                Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(dir,
+                        DocumentsContract.getDocumentId(dir));
+                Cursor c = null;
+                try {
+                    c = getContentResolver().query(children, new String[]{
+                            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                            DocumentsContract.Document.COLUMN_MIME_TYPE,
+                            DocumentsContract.Document.COLUMN_SIZE,
+                            DocumentsContract.Document.COLUMN_FLAGS
+                    }, null, null, null);
+                    while (c != null && c.moveToNext()) {
+                        String id = c.getString(0);
+                        String name = c.getString(1);
+                        String mime = c.getString(2);
+                        long size = c.getLong(3);
+                        int flags = c.getInt(4);
+                        if (name == null) continue;
+                        boolean isDir = DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)
+                                || (mime == null && (flags & DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE) != 0);
+                        Uri child = DocumentsContract.buildDocumentUriUsingTree(dir, id);
+                        if (isDir) {
+                            dirs.add(child);
+                        } else if (isAudio(name, mime)) {
+                            found.add(new String[]{child.toString(), name, String.valueOf(size)});
+                        }
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    if (c != null) c.close();
+                }
+            }
+            Collections.sort(found, new Comparator<String[]>() {
+                @Override
+                public int compare(String[] a, String[] b) {
+                    return a[1].compareToIgnoreCase(b[1]);
+                }
+            });
+            for (String[] f : found) {
+                JSONObject o = new JSONObject();
+                o.put("uri", f[0]);
+                o.put("name", f[1]);
+                o.put("size", Long.parseLong(f[2]));
+                result.put(o);
+            }
+        } catch (Exception ignored) {
+        }
+        return result;
+    }
+
+    private static boolean isAudio(String name, String mime) {
+        if (mime != null && mime.startsWith("audio/")) return true;
+        String lower = name.toLowerCase(Locale.US);
+        for (String ext : AUDIO_EXT) {
+            if (lower.endsWith(ext)) return true;
+        }
+        return false;
+    }
+
+    private static String jsQuote(String s) {
+        if (s == null) return "\"\"";
+        StringBuilder sb = new StringBuilder("\"");
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch == '"' || ch == '\\') sb.append('\\').append(ch);
+            else if (ch == '\n') sb.append("\\n");
+            else if (ch == '\r') sb.append("\\r");
+            else sb.append(ch);
+        }
+        return sb.append('"').toString();
+    }
+
+    // ==================== Update check ====================
+    private void checkForUpdate(final boolean silent) {
+        if (isCheckingUpdate) return;
+        isCheckingUpdate = true;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                JSONObject rel = null;
+                Exception error = null;
+                try {
+                    rel = fetchLatestRelease();
+                } catch (Exception e) {
+                    error = e;
+                }
+                isCheckingUpdate = false;
+                boolean isManual = !silent || pendingManualCheck;
+                pendingManualCheck = false;
+                if (error != null) {
+                    if (isManual) {
+                        final String msg = describeCheckError(error);
+                        uiHandler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                toast(msg);
+                            }
+                        });
+                    }
+                    return;
+                }
+                final String tag = optString(rel, "tag_name");
+                final String body = optString(rel, "body");
+                String version = normalizeVersion(tag);
+                final boolean newer = isNewerVersion(version, currentVersionName());
+                String apkUrl = null;
+                long size = 0;
+                JSONArray assets = rel.optJSONArray("assets");
+                if (assets != null) {
+                    for (int i = 0; i < assets.length(); i++) {
+                        JSONObject a = assets.optJSONObject(i);
+                        if (a != null && APK_ASSET_NAME.equals(a.optString("name"))) {
+                            apkUrl = a.optString("browser_download_url");
+                            size = a.optLong("size");
+                            break;
+                        }
+                    }
+                }
+                final String urlFinal = apkUrl;
+                final long sizeFinal = size;
+                if (newer && urlFinal != null && !urlFinal.isEmpty()) {
+                    uiHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            showUpdateDialog(tag, body, urlFinal, sizeFinal);
+                        }
+                    });
+                } else if (isManual) {
+                    uiHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            toast("已是最新版本（" + currentVersionName() + "）");
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    private static class HttpStatusException extends Exception {
+        final int code;
+        HttpStatusException(int code) {
+            super("HTTP " + code);
+            this.code = code;
+        }
+    }
+
+    private static String describeCheckError(Exception e) {
+        if (e instanceof HttpStatusException) {
+            int code = ((HttpStatusException) e).code;
+            if (code == 403) return "检查更新失败：GitHub 接口限流（403），请稍后再试";
+            if (code == 404) return "检查更新失败：未找到发布信息（404）";
+            return "检查更新失败：服务器返回 " + code;
+        }
+        if (e instanceof java.net.SocketTimeoutException) return "检查更新失败：请求超时，请检查网络";
+        if (e instanceof UnknownHostException) return "检查更新失败：域名解析失败，请检查网络";
+        if (e instanceof ConnectException) return "检查更新失败：连接失败，请检查网络";
+        if (e instanceof javax.net.ssl.SSLException) return "检查更新失败：HTTPS 握手失败，请检查网络代理";
+        if (e instanceof JSONException) return "检查更新失败：返回数据解析失败";
+        String m = e.getMessage();
+        return "检查更新失败：" + ((m == null || m.isEmpty()) ? e.getClass().getSimpleName() : m);
+    }
+
+    private void showUpdateDialog(String tag, String body, final String apkUrl, final long size) {
+        if (updateDialog != null && updateDialog.isShowing()) return;
+        StringBuilder msg = new StringBuilder();
+        msg.append("当前版本 ").append(currentVersionName())
+                .append(" → 新版本 ").append(tag).append("\n\n");
+        if (body != null && !body.trim().isEmpty()) msg.append(body.trim()).append("\n\n");
+        if (size > 0) msg.append("安装包大小：").append(Math.round(size / 1024.0 / 10.0) / 100.0).append(" MB");
+        AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle("发现新版本")
+                .setMessage(msg.toString())
+                .setPositiveButton("下载并安装", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        downloadAndInstall(apkUrl);
+                    }
+                })
+                .setNegativeButton("以后再说", null)
+                .create();
+        updateDialog = d;
+        d.show();
+    }
+
+    private void downloadAndInstall(final String apkUrl) {
+        if (isDownloading) return;
+        isDownloading = true;
+        final AlertDialog progress = new AlertDialog.Builder(this)
+                .setTitle("正在下载更新")
+                .setMessage("0%")
+                .setCancelable(false)
+                .create();
+        progress.show();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                HttpURLConnection conn = null;
+                try {
+                    conn = (HttpURLConnection) new URL(apkUrl).openConnection();
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.setInstanceFollowRedirects(true);
+                    conn.setRequestProperty("User-Agent", "MusicApp");
+                    conn.connect();
+                    int code = conn.getResponseCode();
+                    if (code != 200) throw new Exception("HTTP " + code);
+                    int total = conn.getContentLength();
+                    File dir = updateDir();
+                    if (!dir.exists()) dir.mkdirs();
+                    File out = updateApkFile();
+                    InputStream in = conn.getInputStream();
+                    FileOutputStream fos = new FileOutputStream(out);
+                    byte[] buf = new byte[8192];
+                    long done = 0;
+                    int n;
+                    int lastPct = -1;
+                    while ((n = in.read(buf)) > 0) {
+                        fos.write(buf, 0, n);
+                        done += n;
+                        if (total > 0) {
+                            final int pct = (int) (done * 100 / total);
+                            if (pct != lastPct && pct % 5 == 0) {
+                                lastPct = pct;
+                                uiHandler.post(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        progress.setMessage(pct + "%");
+                                    }
+                                });
+                            }
+                        }
+                    }
+                    fos.close();
+                    in.close();
+                    uiHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            progress.dismiss();
+                            isDownloading = false;
+                            startInstall();
+                        }
+                    });
+                } catch (final Exception e) {
+                    uiHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            progress.dismiss();
+                            isDownloading = false;
+                            toast("下载失败：" + e.getMessage());
+                        }
+                    });
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            }
+        }).start();
+    }
+
+    private void startInstall() {
+        File f = updateApkFile();
+        if (!f.exists()) { toast("安装包不存在"); return; }
+        if (!canInstallUnknownApps()) {
+            pendingInstallAfterPermission = true;
+            toast("请允许本应用安装未知应用");
+            Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getPackageName()));
+            try { startActivity(i); } catch (Exception ignored) {}
+            return;
+        }
+        installApk(f);
+    }
+
+    private boolean canInstallUnknownApps() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return getPackageManager().canRequestPackageInstalls();
+        }
+        return true;
+    }
+
+    private void installApk(File apk) {
+        try {
+            Uri uri = Uri.parse("content://" + UpdateFileProvider.AUTHORITY + "/" + apk.getName());
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            pendingCleanup = true;
+        } catch (Exception e) {
+            toast("无法启动安装：" + e.getMessage());
+        }
+    }
+
+    private File updateDir() { return new File(getCacheDir(), "update"); }
+    private File updateApkFile() { return new File(updateDir(), APK_ASSET_NAME); }
+
+    private void cleanupUpdateCache() {
+        try {
+            File[] files = updateDir().listFiles();
+            if (files != null) for (File f : files) f.delete();
+            updateDir().delete();
+        } catch (Exception ignored) {}
+    }
+
+    private String currentVersionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "1.0";
+        }
+    }
+
+    private static String normalizeVersion(String tag) {
+        if (tag == null) return "";
+        String v = tag.trim();
+        if (v.startsWith("v") || v.startsWith("V")) v = v.substring(1);
+        return v;
+    }
+
+    private static boolean isNewerVersion(String remote, String local) {
+        try {
+            String[] a = remote.split("\\.");
+            String[] b = local.split("\\.");
+            int len = Math.max(a.length, b.length);
+            for (int i = 0; i < len; i++) {
+                int x = i < a.length ? Integer.parseInt(a[i].replaceAll("[^0-9]", "")) : 0;
+                int y = i < b.length ? Integer.parseInt(b[i].replaceAll("[^0-9]", "")) : 0;
+                if (x != y) return x > y;
+            }
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean hasNetworkHint() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            NetworkInfo ni = cm.getActiveNetworkInfo();
+            return ni != null && ni.isConnected();
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    private static JSONObject httpGetJson(String url) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(20000);
+            conn.setRequestProperty("Accept", "application/vnd.github+json");
+            conn.setRequestProperty("User-Agent", "MusicApp");
+            conn.connect();
+            int code = conn.getResponseCode();
+            if (code != 200) throw new HttpStatusException(code);
+            InputStream in = conn.getInputStream();
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            in.close();
+            return new JSONObject(bos.toString("UTF-8"));
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static String httpGetText(String url, String accept) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(20000);
+            conn.setRequestProperty("Accept", accept);
+            conn.setRequestProperty("User-Agent", "MusicApp");
+            conn.connect();
+            int code = conn.getResponseCode();
+            if (code != 200) throw new HttpStatusException(code);
+            InputStream in = conn.getInputStream();
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            in.close();
+            return bos.toString("UTF-8");
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static JSONObject fetchLatestRelease() throws Exception {
+        Exception apiError;
+        try {
+            return httpGetJson(REPO_API);
+        } catch (Exception e) {
+            apiError = e;
+        }
+        try {
+            String xml = httpGetText(REPO_ATOM, "application/atom+xml");
+            JSONObject rel = parseLatestFromAtom(xml);
+            if (rel != null) return rel;
+        } catch (Exception ignored) {
+        }
+        throw apiError;
+    }
+
+    private static JSONObject parseLatestFromAtom(String xml) {
+        try {
+            int entryStart = xml.indexOf("<entry>");
+            int entryEnd = xml.indexOf("</entry>");
+            if (entryStart < 0 || entryEnd < 0) return null;
+            String entry = xml.substring(entryStart + 7, entryEnd);
+            String tag = between(entry, "<title>", "</title>");
+            if (tag == null) return null;
+            tag = tag.trim();
+            if (tag.isEmpty()) return null;
+            String bodyHtml = between(entry, "<content", "</content>");
+            if (bodyHtml != null) bodyHtml = bodyHtml.substring(bodyHtml.indexOf('>') + 1);
+            String body = bodyHtml == null ? "" : htmlToText(unescapeXml(bodyHtml)).trim();
+            JSONObject rel = new JSONObject();
+            rel.put("tag_name", tag);
+            rel.put("body", body);
+            JSONObject asset = new JSONObject();
+            asset.put("name", APK_ASSET_NAME);
+            asset.put("browser_download_url", REPO_DOWNLOAD_BASE + tag + "/" + APK_ASSET_NAME);
+            asset.put("size", 0);
+            JSONArray assets = new JSONArray();
+            assets.put(asset);
+            rel.put("assets", assets);
+            return rel;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String between(String s, String startToken, String endToken) {
+        int a = s.indexOf(startToken);
+        if (a < 0) return null;
+        int b = s.indexOf(endToken, a + startToken.length());
+        if (b < 0) return null;
+        return s.substring(a + startToken.length(), b);
+    }
+
+    private static String unescapeXml(String s) {
+        return s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+                .replace("&apos;", "'").replace("&#39;", "'").replace("&amp;", "&");
+    }
+
+    private static String htmlToText(String html) {
+        String s = html.replaceAll("(?i)<br\\s*/?>", "\n")
+                .replaceAll("(?i)</p>", "\n")
+                .replaceAll("(?i)</li>", "\n")
+                .replaceAll("(?i)<li[^>]*>", "")
+                .replaceAll("<[^>]+>", "");
+        return s.replaceAll("[ \\t]+\\n", "\n").replaceAll("\\n{3,}", "\n\n").trim();
+    }
+
+    private static String optString(JSONObject o, String key) {
+        try { return o == null ? "" : o.optString(key, ""); } catch (Exception e) { return ""; }
+    }
+
+    private void toast(final String msg) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+    }
+
+    // ==================== JS Bridge ====================
+    private class Bridge {
+
+        @JavascriptInterface
+        public void pickDirectory() {
+            runOnUiThread(new Runnable() {
+                public void run() {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                    startActivityForResult(i, REQ_PICK_DIR);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String getDirName() {
+            return prefs.getString("dir_name", "");
+        }
+
+        @JavascriptInterface
+        public String scanDir() {
+            JSONArray arr = scanAudioFiles();
+            return arr.toString();
+        }
+
+        @JavascriptInterface
+        public String getState() {
+            return prefs.getString("playback_state", "{}");
+        }
+
+        @JavascriptInterface
+        public void saveState(String json) {
+            prefs.edit().putString("playback_state", json == null ? "{}" : json).apply();
+        }
+
+        @JavascriptInterface
+        public void cmd(String command, String arg) {
+            PlaybackService.cmd(MainActivity.this, command, arg == null ? "" : arg);
+        }
+
+        @JavascriptInterface
+        public void playList(String json) {
+            PlaybackService.cmd(MainActivity.this, "setList", json == null ? "{}" : json);
+        }
+
+        @JavascriptInterface
+        public void checkUpdate() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    long now = System.currentTimeMillis();
+                    if (isCheckingUpdate) {
+                        pendingManualCheck = true;
+                        return;
+                    }
+                    if (now - lastManualCheckAt < MANUAL_CHECK_COOLDOWN_MS) return;
+                    lastManualCheckAt = now;
+                    checkForUpdate(false);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String getVersion() {
+            return currentVersionName();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_DIR && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            final int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            try {
+                getContentResolver().takePersistableUriPermission(uri, flags);
+            } catch (Exception ignored) {}
+            String name = "已选文件夹";
+            try {
+                Uri doc = DocumentsContract.buildDocumentUriUsingTree(uri,
+                        DocumentsContract.getTreeDocumentId(uri));
+                Cursor c = getContentResolver().query(doc,
+                        new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null);
+                if (c != null && c.moveToFirst()) name = c.getString(0);
+                if (c != null) c.close();
+            } catch (Exception ignored) {}
+            prefs.edit().putString("dir_uri", uri.toString())
+                    .putString("dir_name", name).apply();
+            webView.evaluateJavascript("window.__onDirChosen(" + jsQuote(name) + ");", null);
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        webView.evaluateJavascript(
+                "(function(){var m=document.getElementById('modalAbout');" +
+                "if(m&&m.className.indexOf('show')>=0){m.className='modal-overlay center';return '1';}" +
+                "return '0';})()",
+                new android.webkit.ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String value) {
+                        if ("\"1\"".equals(value)) return;
+                        if (webView.canGoBack()) webView.goBack();
+                        else MainActivity.super.onBackPressed();
+                    }
+                });
+    }
+}
