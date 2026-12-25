@@ -156,7 +156,7 @@
                       overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .pp-cover-wrap { flex: 1; display: flex; align-items: center; justify-content: center; position: relative;
-                   padding: 20px 50px; min-height: 300px; margin-top: 6px; }
+                   padding: 20px 50px; min-height: 320px; margin-top: 12px; }
   .pp-disc-base { position: absolute; z-index: 0; left: 50%; top: 50%; width: 260px; height: 260px; border-radius: 50%;
                   background: radial-gradient(circle at 50% 38%, #f7f8fa 0%, #eef0f2 55%, #e9eaed 100%);
                   box-shadow: inset 0 0 0 4px #dde0e5, inset 0 2px 2px rgba(255,255,255,.9),
@@ -169,7 +169,7 @@
                     display: flex; align-items: center; justify-content: center; }
   .pp-disc-hub { width: 13px; height: 13px; border-radius: 50%; background: #eef0f2;
                  box-shadow: 2px 2px 5px rgba(150,160,175,.3), -2px -2px 4px rgba(255,255,255,.9); }
-  .pp-cover-ring { position: relative; z-index: 1; width: 250px; height: 250px; max-width: 62vw; max-height: 62vw;
+  .pp-cover-ring { position: relative; z-index: 1; width: 250px; height: 250px;
                    border-radius: 50%; background: #fff; box-shadow: 0 18px 45px rgba(0,0,0,.12);
                    transform: translateY(-18px); touch-action: pan-y; }
   .pp-cover { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block;
@@ -182,11 +182,11 @@
                                   width: 38px; height: 38px; border-radius: 14px; }
   .pp-side-actions .pp-icon-btn.liked { color: #ff4d5e; }
 
-  .pp-lyric-block { padding: 0 30px; position: relative; }
+  .pp-lyric-block { padding: 0 30px; position: relative; min-height: 58px; }
   .pp-lyric-main { font-size: 24px; font-weight: 800; letter-spacing: .5px; }
   .pp-lyric-sub { font-size: 16px; color: #9aa0a6; margin-top: 10px; }
 
-  .pp-progress-wrap { padding: 30px 26px 6px; }
+  .pp-progress-wrap { padding: 48px 26px 6px; }
   input.pp-slider { -webkit-appearance: none; appearance: none; width: 100%; height: 5px; border-radius: 5px;
                     background: #e3e5ea; outline: none; cursor: pointer; flex: none; }
   input.pp-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 16px; height: 16px;
@@ -204,7 +204,7 @@
   .pp-main-btn svg { width: 30px; height: 30px; }
 
   .pp-bottom-row { display: flex; align-items: center; justify-content: space-between;
-                   padding: 6px 26px calc(24px + env(safe-area-inset-bottom)); }
+                   padding: 6px 26px calc(30px + env(safe-area-inset-bottom)); }
   .pp-bottom-row .pp-icon-btn { background: transparent; box-shadow: none; width: 40px; height: 40px; border-radius: 12px; }
   .pp-bottom-row .pp-icon-btn svg { width: 23px; height: 23px; }
   .pp-bottom-row .pp-icon-btn.on { color: #2f9bff; }
@@ -401,7 +401,7 @@
   <div class="pp-cover-wrap">
     <div class="pp-disc-base"><div class="pp-disc-center"><div class="pp-disc-hub"></div></div></div>
     <div class="pp-cover-ring">
-      <img class="pp-cover" id="playerCover" src="assets/cover.png" alt="封面" draggable="false">
+      <img class="pp-cover" id="playerCover" src="cover.png" alt="封面" draggable="false">
     </div>
     <div class="pp-side-actions">
       <button class="pp-icon-btn" onclick="shareCurrent()" aria-label="分享">
@@ -422,7 +422,7 @@
     </div>
   </div>
 
-  <div class="pp-lyric-block" id="ppLyric" style="display:none">
+  <div class="pp-lyric-block" id="ppLyric">
     <div class="pp-lyric-main" id="lyricMain"></div>
     <div class="pp-lyric-sub" id="lyricSub"></div>
   </div>
@@ -1193,7 +1193,6 @@
     lyricText.sub = sub || '';
     document.getElementById('lyricMain').textContent = lyricText.main;
     document.getElementById('lyricSub').textContent = lyricText.sub;
-    document.getElementById('ppLyric').style.display = (lyricText.main || lyricText.sub) ? 'block' : 'none';
   }
   window.__setLyrics = function(main, sub) { renderLyric(main, sub); };
 
@@ -1219,6 +1218,35 @@
     if (sb && !seekingBar && duration > 0) sb.value = String(Math.min(1000, Math.round(position * 1000 / duration)));
     fillSeek(sb);
     renderLyric(lyricText.main, lyricText.sub);
+  }
+
+  // 封面左右滑动切歌：跟手水平拖动，松手超过阈值切歌，否则回弹；底片居中原 HTML 参数不动
+  var coverRingEl = document.querySelector('.pp-cover-ring');
+  var coverDragStartX = 0, coverDragDx = 0, coverDragging = false;
+  var COVER_SWIPE_THRESHOLD = 230;
+  if (coverRingEl) {
+    coverRingEl.addEventListener('pointerdown', function(e) {
+      coverDragging = true;
+      coverDragStartX = e.clientX;
+      coverDragDx = 0;
+      try { coverRingEl.setPointerCapture(e.pointerId); } catch(err) {}
+      coverRingEl.style.transition = 'none';
+    });
+    coverRingEl.addEventListener('pointermove', function(e) {
+      if (!coverDragging) return;
+      coverDragDx = e.clientX - coverDragStartX;
+      coverRingEl.style.transform = 'translateY(-18px) translateX(' + coverDragDx + 'px)';
+    });
+    var endCoverSwipe = function() {
+      if (!coverDragging) return;
+      coverDragging = false;
+      coverRingEl.style.transition = 'transform .3s cubic-bezier(.22,.9,.3,1)';
+      if (coverDragDx <= -COVER_SWIPE_THRESHOLD) cmd('next', '');
+      else if (coverDragDx >= COVER_SWIPE_THRESHOLD) cmd('prev', '');
+      coverRingEl.style.transform = 'translateY(-18px)';
+    };
+    coverRingEl.addEventListener('pointerup', endCoverSwipe);
+    coverRingEl.addEventListener('pointercancel', endCoverSwipe);
   }
 
   function openPlayer() {
