@@ -1220,33 +1220,84 @@
     renderLyric(lyricText.main, lyricText.sub);
   }
 
-  // 封面左右滑动切歌：跟手水平拖动，松手超过阈值切歌，否则回弹；底片居中原 HTML 参数不动
+  // 封面左右滑动切歌：距离或松手速度满足其一即可，底片不动
+  // 慢拖到封面宽度约 38% 才切；轻快一甩（位移≥20px 且松手速度≥0.5px/ms）也切；垂直滑动、轻碰、取消都不切
   var coverRingEl = document.querySelector('.pp-cover-ring');
-  var coverDragStartX = 0, coverDragDx = 0, coverDragging = false;
-  var COVER_SWIPE_THRESHOLD = 230;
+  var coverDragStartX = 0, coverDragStartY = 0, coverDragDx = 0, coverDragDy = 0;
+  var coverDragging = false, coverPointerId = null;
+  var coverSamples = [], coverDownTime = 0;
+  var COVER_SWIPE_MIN_DISPLACEMENT = 16;
+  var COVER_SWIPE_DISTANCE_RATIO = 0.38;
+  var COVER_SWIPE_FLICK_DISTANCE = 20;   // 快甩也要有最小位移，防轻碰
+  var COVER_SWIPE_FLICK_SPEED = 0.5;     // px/ms，约 500px/s
+  var COVER_SWIPE_SPEED_WINDOW = 100;
+  function coverNow() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
+  // 判定：返回 -1 下一首 / 1 上一首 / 0 不切。v 为松手速度（px/ms，向右为正）
+  // 慢拖：位移到封面宽度 38% 才切，速度不参与；快甩：位移≥20px 且松手速度≥0.5px/ms 就切
+  function coverSwipeDecision(dx, dy, width, v) {
+    if (Math.abs(dx) < COVER_SWIPE_MIN_DISPLACEMENT) return 0;
+    if (!(Math.abs(dx) > Math.abs(dy) * 1.3)) return 0;
+    var farEnough = Math.abs(dx) >= (width || 250) * COVER_SWIPE_DISTANCE_RATIO;
+    // 快甩要求速度方向与位移方向一致，拖远又滑回来不算甩
+    var fastEnough = Math.abs(dx) >= COVER_SWIPE_FLICK_DISTANCE
+        && Math.abs(v || 0) >= COVER_SWIPE_FLICK_SPEED
+        && (dx * (v || 0) > 0);
+    if (!farEnough && !fastEnough) return 0;
+    return dx < 0 ? -1 : 1;
+  }
   if (coverRingEl) {
     coverRingEl.addEventListener('pointerdown', function(e) {
+      if (coverDragging) return;                    // 多指只认第一根
       coverDragging = true;
+      coverPointerId = e.pointerId;
       coverDragStartX = e.clientX;
+      coverDragStartY = e.clientY;
       coverDragDx = 0;
+      coverDragDy = 0;
+      coverDownTime = coverNow();
+      coverSamples = [{ t: coverDownTime, x: e.clientX }];
       try { coverRingEl.setPointerCapture(e.pointerId); } catch(err) {}
       coverRingEl.style.transition = 'none';
     });
     coverRingEl.addEventListener('pointermove', function(e) {
-      if (!coverDragging) return;
+      if (!coverDragging || e.pointerId !== coverPointerId) return;
       coverDragDx = e.clientX - coverDragStartX;
+      coverDragDy = e.clientY - coverDragStartY;
+      coverSamples.push({ t: coverNow(), x: e.clientX });
+      if (coverSamples.length > 8) coverSamples.shift();
       coverRingEl.style.transform = 'translateY(-18px) translateX(' + coverDragDx + 'px)';
     });
-    var endCoverSwipe = function() {
+    var endCoverSwipe = function(e, cancelled) {
       if (!coverDragging) return;
+      if (e && e.pointerId !== undefined && e.pointerId !== coverPointerId) return;
       coverDragging = false;
       coverRingEl.style.transition = 'transform .3s cubic-bezier(.22,.9,.3,1)';
-      if (coverDragDx <= -COVER_SWIPE_THRESHOLD) cmd('next', '');
-      else if (coverDragDx >= COVER_SWIPE_THRESHOLD) cmd('prev', '');
+      var dx = coverDragDx, dy = coverDragDy;
+      var switchDir = 0;
+      if (!cancelled) {
+        // 松手点也作为最后一个速度样本，用于判断「停住再松手」
+        var upT = coverNow();
+        coverSamples.push({ t: upT, x: e && e.clientX !== undefined ? e.clientX : coverDragStartX + dx });
+        if (coverSamples.length > 8) coverSamples.shift();
+        var v = 0;
+        var last = coverSamples[coverSamples.length - 1];
+        var base = coverSamples[0];
+        for (var i = coverSamples.length - 1; i >= 0; i--) {
+          if (last.t - coverSamples[i].t <= COVER_SWIPE_SPEED_WINDOW) base = coverSamples[i];
+          else break;
+        }
+        var dt = last.t - base.t;
+        if (dt < 8 && last.t - coverDownTime >= 8) { base = { t: coverDownTime, x: coverDragStartX }; dt = last.t - base.t; }
+        if (dt >= 8) v = (last.x - base.x) / dt;      // px/ms
+        switchDir = coverSwipeDecision(dx, dy, coverRingEl.offsetWidth, v);
+        coverSamples = [];
+      }
+      if (switchDir < 0) cmd('next', '');
+      else if (switchDir > 0) cmd('prev', '');
       coverRingEl.style.transform = 'translateY(-18px)';
     };
-    coverRingEl.addEventListener('pointerup', endCoverSwipe);
-    coverRingEl.addEventListener('pointercancel', endCoverSwipe);
+    coverRingEl.addEventListener('pointerup', function(e) { endCoverSwipe(e, false); });
+    coverRingEl.addEventListener('pointercancel', function(e) { endCoverSwipe(e, true); });
   }
 
   function openPlayer() {
