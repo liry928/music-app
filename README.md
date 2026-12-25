@@ -16,7 +16,7 @@ Android 本地音乐播放器（MVP），纯本地播放，无联网上传。
 - 歌曲操作面板：浅灰底、深色图标文字，含下一首播放 / 添加到歌单 / 移除 / 批量选择，取消在最后一行
 - 音乐详情页：点底部迷你播放条歌名区自下而上滑入，左上角下拉箭头或返回键滑出；显示歌名/歌手（读音频标签，取不到显示「未知歌手」）、统一封面旋转动画、歌词占位（无歌词隐藏）、分享、喜欢、更多占位，进度条与上一首/播放/下一首，左下播放模式，右下播放列表面板（当前播放 / 收藏双标签）
 - 喜欢：内置「喜欢」歌单（固定紧跟「全部歌曲」），详情页红心即加入/移除
-- 检查更新：GitHub Release（API 优先，403 限流时回退 `releases.atom`）
+- 检查更新：GitHub Release（API 优先，403 限流时回退 `releases.atom`）；下载直连失败自动切换 gh-proxy 备用通道，校验文件大小与 sha256 后安装
 
 ## 构建
 
@@ -37,7 +37,7 @@ Android 本地音乐播放器（MVP），纯本地播放，无联网上传。
 - 新功能：升 minor（`1.0 → 1.1`）
 - 优化 / 修 bug：升 patch（`1.0 → 1.0.1`）
 
-版本对照：1.0 = versionCode 1，1.1 = versionCode 2，1.2 = versionCode 3，1.3 = versionCode 4，1.4 = versionCode 5，1.4.1 = versionCode 6。
+版本对照：1.0 = versionCode 1，1.1 = versionCode 2，1.2 = versionCode 3，1.3 = versionCode 4，1.4 = versionCode 5，1.4.1 = versionCode 6，1.4.2 = versionCode 7。
 
 ## 下载
 

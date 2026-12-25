@@ -333,6 +333,7 @@ public class MainActivity extends Activity {
                 final boolean newer = isNewerVersion(version, currentVersionName());
                 String apkUrl = null;
                 long size = 0;
+                String digest = "";
                 JSONArray assets = rel.optJSONArray("assets");
                 if (assets != null) {
                     for (int i = 0; i < assets.length(); i++) {
@@ -340,17 +341,19 @@ public class MainActivity extends Activity {
                         if (a != null && APK_ASSET_NAME.equals(a.optString("name"))) {
                             apkUrl = a.optString("browser_download_url");
                             size = a.optLong("size");
+                            digest = a.optString("digest", "");
                             break;
                         }
                     }
                 }
                 final String urlFinal = apkUrl;
                 final long sizeFinal = size;
+                final String digestFinal = digest;
                 if (newer && urlFinal != null && !urlFinal.isEmpty()) {
                     uiHandler.post(new Runnable() {
                         @Override
                         public void run() {
-                            showUpdateDialog(tag, body, urlFinal, sizeFinal);
+                            showUpdateDialog(tag, body, urlFinal, sizeFinal, digestFinal);
                         }
                     });
                 } else if (isManual) {
@@ -389,7 +392,7 @@ public class MainActivity extends Activity {
         return "检查更新失败：" + ((m == null || m.isEmpty()) ? e.getClass().getSimpleName() : m);
     }
 
-    private void showUpdateDialog(String tag, String body, final String apkUrl, final long size) {
+    private void showUpdateDialog(String tag, String body, final String apkUrl, final long size, final String digest) {
         if (updateDialog != null && updateDialog.isShowing()) return;
         StringBuilder msg = new StringBuilder();
         msg.append("当前版本 ").append(currentVersionName())
@@ -402,7 +405,7 @@ public class MainActivity extends Activity {
                 .setPositiveButton("下载并安装", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
-                        downloadAndInstall(apkUrl);
+                        downloadAndInstall(apkUrl, size, digest);
                     }
                 })
                 .setNegativeButton("以后再说", null)
@@ -411,7 +414,31 @@ public class MainActivity extends Activity {
         d.show();
     }
 
-    private void downloadAndInstall(final String apkUrl) {
+    // GitHub Release 资产在部分网络下直连会卡住/被重置，失败后依次尝试备用镜像；每个通道都要校验大小与 sha256
+    private static final String[] DOWNLOAD_MIRROR_PREFIX = new String[]{
+            "https://gh-proxy.com/",
+            "https://gh-proxy.org/",
+            "https://ghproxy.imciel.com/",
+            "https://ghproxy.net/"
+    };
+
+    private static String sha256Hex(File f) throws Exception {
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+        InputStream in = new java.io.FileInputStream(f);
+        try {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+        } finally {
+            in.close();
+        }
+        byte[] d = md.digest();
+        StringBuilder sb = new StringBuilder();
+        for (byte b : d) sb.append(String.format(Locale.US, "%02x", b));
+        return sb.toString();
+    }
+
+    private void downloadAndInstall(final String apkUrl, final long expectedSize, final String expectedDigest) {
         if (isDownloading) return;
         isDownloading = true;
         final AlertDialog progress = new AlertDialog.Builder(this)
@@ -423,64 +450,95 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                HttpURLConnection conn = null;
-                try {
-                    conn = (HttpURLConnection) new URL(apkUrl).openConnection();
-                    conn.setConnectTimeout(15000);
-                    conn.setReadTimeout(30000);
-                    conn.setInstanceFollowRedirects(true);
-                    conn.setRequestProperty("User-Agent", "MusicApp");
-                    conn.connect();
-                    int code = conn.getResponseCode();
-                    if (code != 200) throw new Exception("HTTP " + code);
-                    int total = conn.getContentLength();
-                    File dir = updateDir();
-                    if (!dir.exists()) dir.mkdirs();
-                    File out = updateApkFile();
-                    InputStream in = conn.getInputStream();
-                    FileOutputStream fos = new FileOutputStream(out);
-                    byte[] buf = new byte[8192];
-                    long done = 0;
-                    int n;
-                    int lastPct = -1;
-                    while ((n = in.read(buf)) > 0) {
-                        fos.write(buf, 0, n);
-                        done += n;
-                        if (total > 0) {
-                            final int pct = (int) (done * 100 / total);
-                            if (pct != lastPct && pct % 5 == 0) {
-                                lastPct = pct;
-                                uiHandler.post(new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        progress.setMessage(pct + "%");
-                                    }
-                                });
+                String[] urls = new String[1 + DOWNLOAD_MIRROR_PREFIX.length];
+                urls[0] = apkUrl;
+                for (int i = 0; i < DOWNLOAD_MIRROR_PREFIX.length; i++) urls[i + 1] = DOWNLOAD_MIRROR_PREFIX[i] + apkUrl;
+                File dir = updateDir();
+                if (!dir.exists()) dir.mkdirs();
+                File part = new File(dir, APK_ASSET_NAME + ".part");
+                File out = updateApkFile();
+                String lastErr = "";
+                boolean ok = false;
+                for (int attempt = 0; attempt < urls.length && !ok; attempt++) {
+                    HttpURLConnection conn = null;
+                    InputStream in = null;
+                    FileOutputStream fos = null;
+                    try {
+                        final int channel = attempt;
+                        if (attempt > 0) {
+                            uiHandler.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    progress.setMessage("直连失败，尝试备用通道 " + channel + "…");
+                                }
+                            });
+                        }
+                        if (part.exists()) part.delete();
+                        conn = (HttpURLConnection) new URL(urls[attempt]).openConnection();
+                        conn.setConnectTimeout(attempt == 0 ? 10000 : 15000);
+                        conn.setReadTimeout(30000);
+                        conn.setInstanceFollowRedirects(true);
+                        conn.setRequestProperty("User-Agent", "MusicApp");
+                        conn.connect();
+                        int code = conn.getResponseCode();
+                        if (code != 200) throw new Exception("HTTP " + code);
+                        long total = expectedSize > 0 ? expectedSize : conn.getContentLength();
+                        in = conn.getInputStream();
+                        fos = new FileOutputStream(part);
+                        byte[] buf = new byte[8192];
+                        long done = 0;
+                        int n;
+                        int lastPct = -1;
+                        while ((n = in.read(buf)) > 0) {
+                            fos.write(buf, 0, n);
+                            done += n;
+                            if (total > 0) {
+                                final int pct = (int) (done * 100 / total);
+                                if (pct != lastPct && pct % 5 == 0) {
+                                    lastPct = pct;
+                                    uiHandler.post(new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            progress.setMessage(pct + "%");
+                                        }
+                                    });
+                                }
                             }
                         }
+                        fos.flush();
+                        fos.close(); fos = null;
+                        in.close(); in = null;
+                        conn.disconnect(); conn = null;
+                        if (expectedSize > 0 && part.length() != expectedSize) {
+                            throw new Exception("大小不符 " + part.length() + "/" + expectedSize);
+                        }
+                        if (expectedDigest != null && expectedDigest.startsWith("sha256:")) {
+                            String want = expectedDigest.substring(7).toLowerCase(Locale.US);
+                            String got = sha256Hex(part);
+                            if (!want.equals(got)) throw new Exception("校验失败");
+                        }
+                        if (out.exists()) out.delete();
+                        if (!part.renameTo(out)) throw new Exception("保存失败");
+                        ok = true;
+                    } catch (final Exception e) {
+                        lastErr = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                        if (fos != null) try { fos.close(); } catch (Exception ignored) {}
+                        if (in != null) try { in.close(); } catch (Exception ignored) {}
+                        if (conn != null) conn.disconnect();
+                        if (part.exists()) part.delete();
                     }
-                    fos.close();
-                    in.close();
-                    uiHandler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            progress.dismiss();
-                            isDownloading = false;
-                            startInstall();
-                        }
-                    });
-                } catch (final Exception e) {
-                    uiHandler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            progress.dismiss();
-                            isDownloading = false;
-                            toast("下载失败：" + e.getMessage());
-                        }
-                    });
-                } finally {
-                    if (conn != null) conn.disconnect();
                 }
+                final boolean success = ok;
+                final String errFinal = lastErr;
+                uiHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        progress.dismiss();
+                        isDownloading = false;
+                        if (success) startInstall();
+                        else toast("下载失败：" + errFinal + "（直连与备用通道均不可用，请检查网络或代理）");
+                    }
+                });
             }
         }).start();
     }
