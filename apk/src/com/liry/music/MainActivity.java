@@ -848,28 +848,60 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public String getArtist(String uri) {
-            if (uri == null || uri.isEmpty()) return "未知歌手";
-            MediaMetadataRetriever r = null;
-            try {
-                r = new MediaMetadataRetriever();
-                r.setDataSource(MainActivity.this, Uri.parse(uri));
-                String a = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST);
-                if (a == null || a.trim().isEmpty()) {
-                    a = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST);
-                }
-                if (a != null) {
-                    a = a.trim();
-                    if (!a.isEmpty()) return a;
-                }
-            } catch (Exception ignored) {
-            } finally {
-                if (r != null) {
-                    try { r.release(); } catch (Exception ignored) {}
-                }
+        public void getArtistAsync(final String uri) {
+            if (uri == null || uri.isEmpty()) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        webView.evaluateJavascript("window.__onArtist(" + jsQuote(uri) + "," + jsQuote("未知歌手") + ");", null);
+                    }
+                });
+                return;
             }
-            return "未知歌手";
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    String a = readArtist(uri);
+                    final String artist = a;
+                    uiHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                webView.evaluateJavascript("window.__onArtist(" + jsQuote(uri) + "," + jsQuote(artist) + ");", null);
+                            } catch (Exception ignored) {}
+                        }
+                    });
+                }
+            }).start();
         }
+
+        @JavascriptInterface
+        public String getArtist(String uri) {
+            return readArtist(uri);
+        }
+    }
+
+    private String readArtist(String uri) {
+        if (uri == null || uri.isEmpty()) return "未知歌手";
+        MediaMetadataRetriever r = null;
+        try {
+            r = new MediaMetadataRetriever();
+            r.setDataSource(MainActivity.this, Uri.parse(uri));
+            String a = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST);
+            if (a == null || a.trim().isEmpty()) {
+                a = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST);
+            }
+            if (a != null) {
+                a = a.trim();
+                if (!a.isEmpty()) return a;
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (r != null) {
+                try { r.release(); } catch (Exception ignored) {}
+            }
+        }
+        return "未知歌手";
     }
 
     @Override

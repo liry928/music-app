@@ -611,6 +611,7 @@
 
   // 操作面板
   var sheetOpen = false;
+  var listDirty = false;   // 详情页开着时列表先不重画，关闭后再补
   var menuCtx = null;
 
   var gHandler = null;
@@ -677,7 +678,10 @@
       allSongs = arr;
       var removed = prunePlaylists();
       renderHome();
-      if (page !== 'home') renderListPage();
+      if (page !== 'home') {
+        if (playerOpen) listDirty = true;
+        else renderListPage();
+      }
       updatePlayer();
       saveUi();
       if (!silent) toast('找到 ' + allSongs.length + ' 首音频' + (removed ? '，已移除 ' + removed + ' 首失效歌曲' : ''));
@@ -720,7 +724,10 @@
         baseIndex = typeof s.baseIndex === 'number' ? s.baseIndex : -1;
         curFromUpNext = !!s.curFromUpNext;
         orphan = !!s.orphan;
-        if (page !== 'home') renderListPage();
+        if (page !== 'home') {
+          if (playerOpen) listDirty = true;   // 详情页盖着，列表等关闭后再重画
+          else renderListPage();
+        }
         if (ppQueueOpen) renderQueueSheet();
         // 歌曲变了且详情页开着：播放封面切换动画
         if (playerOpen && curUri && curUri !== lastShownUri) {
@@ -864,7 +871,6 @@
       body.innerHTML = '';
       return;
     }
-    updatePlayer();
   }
 
   // ==================== 播放 ====================
@@ -1250,7 +1256,7 @@
     artistCache[uri] = a;
     return a;
   }
-  // 歌手读取走桥会阻塞（读音频标签），放到渲染之后异步补上，避免切歌/点按钮时卡一下
+  // 歌手读取：走桥的异步接口（后台线程读标签，读完回调 __onArtist），不阻塞 JS 线程
   var artistPending = {};
   function fillArtist(uri) {
     var el = document.getElementById('ppArtist');
@@ -1260,15 +1266,26 @@
     el.textContent = '未知歌手';
     if (artistPending[uri]) return;
     artistPending[uri] = true;
-    setTimeout(function() {
-      var a = getArtist(uri);
-      artistPending[uri] = false;
-      if (curUri === uri) {
-        var cur = document.getElementById('ppArtist');
-        if (cur) cur.textContent = a;
+    try {
+      if (AndroidMusic.getArtistAsync) AndroidMusic.getArtistAsync(uri);
+      else if (AndroidMusic.getArtist) {
+        var a = AndroidMusic.getArtist(uri) || '';
+        a = String(a).replace(/^\s+|\s+$/g, '') || '未知歌手';
+        artistCache[uri] = a;
+        artistPending[uri] = false;
+        if (curUri === uri && document.getElementById('ppArtist')) document.getElementById('ppArtist').textContent = a;
       }
-    }, 0);
+    } catch(e) { artistPending[uri] = false; }
   }
+  window.__onArtist = function(uri, artist) {
+    if (artistPending) artistPending[uri] = false;
+    var a = String(artist == null ? '' : artist).replace(/^\s+|\s+$/g, '') || '未知歌手';
+    artistCache[uri] = a;
+    if (curUri === uri) {
+      var el = document.getElementById('ppArtist');
+      if (el) el.textContent = a;
+    }
+  };
   function renderLyric(main, sub) {
     lyricText.main = main || '';
     lyricText.sub = sub || '';
@@ -1298,9 +1315,24 @@
     var sa = coverFor(curUri);
     // 只有两张封面：左右相邻封面都用「另一张」，滑动时中间换成相邻那张才看得出换歌
     var sn = (sa === 'cover.png') ? 'cover2.png' : 'cover.png';
-    if (a.getAttribute('src') !== sa) a.setAttribute('src', sa);
+    var changed = a.getAttribute('src') !== sa;
+    if (changed) a.setAttribute('src', sa);
     if (b && b.getAttribute('src') !== sn) b.setAttribute('src', sn);
     if (c && c.getAttribute('src') !== sn) c.setAttribute('src', sn);
+    if (changed) resetCoverSpin(a);
+  }
+  // 换歌后让封面旋转从 0° 开始，不沿用上一首的角度（不触发强制回流）
+  function resetCoverSpin(img) {
+    if (!img) return;
+    var anims = img.getAnimations ? img.getAnimations() : null;
+    if (anims && anims.length) {
+      for (var i = 0; i < anims.length; i++) {
+        try { anims[i].currentTime = 0; } catch(e) {}
+      }
+      return;
+    }
+    img.style.animation = 'none';
+    requestAnimationFrame(function(){ requestAnimationFrame(function(){ img.style.animation = ''; }); });
   }
   function showCoverSide(which, on) {
     var el = document.getElementById(which === 'next' ? 'slotNext' : 'slotPrev');
@@ -1313,6 +1345,17 @@
     t.style.transition = animated ? 'transform ' + (ms || 240) + 'ms cubic-bezier(.22,.9,.3,1)' : 'none';
     t.style.transform = 'translateX(' + x + 'px)';
   }
+  // 动画收尾：换图、隐藏侧边封面、归位（等一帧再改，避免和过渡同帧被合并）
+  function finishCoverSwitch() {
+    setTimeout(function() {
+      coverBusy = false;
+      updateCoverImages();
+      resetCoverSpin(document.getElementById('playerCover'));
+      showCoverSide('next', false);
+      showCoverSide('prev', false);
+      setCoverTrack(0, false);
+    }, 0);
+  }
   // 切歌回包：如果封面已经在滑动中（拖动提交或按钮切歌），直接换图归位；否则播一次滑入动画
   function playCoverSwitch(direction) {
     var dir = direction < 0 ? -1 : 1;   // -1 下一首
@@ -1320,6 +1363,7 @@
       coverDragCommitted = false;
       coverBusy = false;
       updateCoverImages();
+      resetCoverSpin(document.getElementById('playerCover'));
       showCoverSide('next', false);
       showCoverSide('prev', false);
       setCoverTrack(0, false);
@@ -1330,15 +1374,10 @@
     coverBusy = true;
     showCoverSide(dir < 0 ? 'next' : 'prev', true);
     setCoverTrack(0, false);
-    void document.getElementById('coverTrack').offsetWidth;
-    setCoverTrack(dir < 0 ? -COVER_GAP : COVER_GAP, true, 260);
-    setTimeout(function () {
-      coverBusy = false;
-      updateCoverImages();
-      showCoverSide('next', false);
-      showCoverSide('prev', false);
-      setCoverTrack(0, false);
-    }, 280);
+    setTimeout(function() {
+      setCoverTrack(dir < 0 ? -COVER_GAP : COVER_GAP, true, 260);
+      setTimeout(finishCoverSwitch, 280);
+    }, 16);
   }
 
   function renderPlayer() {
@@ -1347,7 +1386,7 @@
     document.getElementById('ppArtist').textContent = curUri ? (artistCache[curUri] || '未知歌手') : '本地音乐';
     if (curUri) fillArtist(curUri);
     document.getElementById('playerCover').className = 'pp-cover' + (playing ? ' playing' : '');
-    updateCoverImages();
+    if (!coverBusy) updateCoverImages();
     document.getElementById('ppPlay').setAttribute('aria-label', playing ? '暂停' : '播放');
     document.getElementById('ppIconPlay').style.display = playing ? 'none' : 'block';
     document.getElementById('ppIconPause').style.display = playing ? 'block' : 'none';
@@ -1394,7 +1433,9 @@
     if (coverBusy) return;
     coverBusy = true;
     showCoverSide(dir < 0 ? 'next' : 'prev', true);
-    setCoverTrack(dir < 0 ? -COVER_GAP : COVER_GAP, true, 260);
+    setTimeout(function() {
+      setCoverTrack(dir < 0 ? -COVER_GAP : COVER_GAP, true, 260);
+    }, 16);
     setTimeout(function () {
       cmd(dir < 0 ? 'next' : 'prev', '');
     }, 260);
@@ -1481,8 +1522,9 @@
     coverBusy = true;
     showCoverSide(dir < 0 ? 'next' : 'prev', true);
     setCoverTrack(0, false);
-    void document.getElementById('coverTrack').offsetWidth;
-    setCoverTrack(dir < 0 ? -COVER_GAP : COVER_GAP, true, 260);
+    setTimeout(function() {
+      setCoverTrack(dir < 0 ? -COVER_GAP : COVER_GAP, true, 260);
+    }, 16);
     setTimeout(function () { cmd(which, ''); }, 260);
     setTimeout(function () {
       if (coverBusy) {
@@ -1494,6 +1536,9 @@
       }
     }, 1200);
   }
+
+  // 预加载两张封面，避免切歌时首次解码
+  (function() { var a = new Image(); a.src = 'cover.png'; var b = new Image(); b.src = 'cover2.png'; })();
 
   function openPlayer() {
     if (!curUri) { toast('还没有播放歌曲'); return; }
@@ -1510,6 +1555,7 @@
     var el = document.getElementById('playerPage');
     el.className = 'pp';
     playerOpen = false;
+    if (listDirty && page !== 'home') { listDirty = false; renderListPage(); }
     setTimeout(function(){ if (!playerOpen) el.style.display = 'none'; }, 340);
   }
 

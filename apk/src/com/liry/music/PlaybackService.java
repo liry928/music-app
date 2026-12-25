@@ -91,6 +91,15 @@ public class PlaybackService extends Service {
     private boolean foregroundStarted = false;
     private int duration = 0;
     private int position = 0;
+    private String artist = "";
+    private boolean hasArtwork = false;
+    private Bitmap artworkBitmap = null;
+    private boolean artLoading = false;
+    private int artToken = 0;
+    private String metaUri = "";
+    private String artUri = "";
+    private final java.util.concurrent.ExecutorService metaExecutor =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
     private final Random random = new Random();
 
     public static boolean isRunning() {
@@ -584,26 +593,84 @@ public class PlaybackService extends Service {
     // ==================== 通知 / 媒体会话 ====================
 
     private void updateMetadata() {
-        if (session == null || curUri.isEmpty()) return;
+        if (session == null) return;
+        final String uriAt = curUri;
+        final String titleAt = curTitle;
+        // 切到新歌：先清掉上一首的歌手，避免通知/会话里短暂显示上一首的歌手
+        if (!uriAt.equals(metaUri)) {
+            artist = "";
+            artworkBitmap = null;
+            artUri = "";
+        }
+        // 先用已知信息立刻更新会话（不读文件，主线程不阻塞）
         android.media.MediaMetadata.Builder b = new android.media.MediaMetadata.Builder()
-                .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, curTitle)
-                .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, "本地音乐")
+                .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, titleAt)
+                .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, artist == null || artist.isEmpty() ? "本地音乐" : artist)
                 .putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, duration);
-        try {
-            MediaMetadataRetriever r = new MediaMetadataRetriever();
-            r.setDataSource(this, Uri.parse(curUri));
-            byte[] art = r.getEmbeddedPicture();
-            if (art != null) {
-                Bitmap bm = BitmapFactory.decodeByteArray(art, 0, art.length);
-                if (bm != null) b.putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART, bm);
-            }
-            String t = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
-            if (t != null && !t.trim().isEmpty()) {
-                b.putString(android.media.MediaMetadata.METADATA_KEY_TITLE, t);
-            }
-            r.release();
-        } catch (Exception ignored) {}
+        if (artworkBitmap != null && uriAt.equals(artUri)) {
+            b.putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART, artworkBitmap);
+        }
         session.setMetadata(b.build());
+        if (uriAt.isEmpty() || uriAt.equals(metaUri)) return;
+        final int token = ++artToken;
+        artLoading = true;
+        metaExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                String t = "";
+                String a = "";
+                Bitmap art = null;
+                MediaMetadataRetriever r = null;
+                try {
+                    r = new MediaMetadataRetriever();
+                    r.setDataSource(PlaybackService.this, Uri.parse(uriAt));
+                    a = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST);
+                    if (a == null || a.trim().isEmpty()) {
+                        a = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST);
+                    }
+                    t = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
+                    byte[] bytes = r.getEmbeddedPicture();
+                    if (bytes != null) {
+                        Bitmap bm = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                        if (bm != null) {
+                            int max = Math.min(bm.getWidth(), bm.getHeight());
+                            if (max > 512) {
+                                float scale = 512f / max;
+                                art = Bitmap.createScaledBitmap(bm,
+                                        Math.max(1, Math.round(bm.getWidth() * scale)),
+                                        Math.max(1, Math.round(bm.getHeight() * scale)), true);
+                            } else {
+                                art = bm;
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    if (r != null) { try { r.release(); } catch (Exception ignored) {} }
+                }
+                final String ft = t == null ? "" : t.trim();
+                final String fa = a == null ? "" : a.trim();
+                final Bitmap fart = art;
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (token != artToken) return;   // 已经切到别的歌，丢弃旧结果
+                        metaUri = uriAt;
+                        artLoading = false;
+                        artist = fa;
+                        artworkBitmap = fart;
+                        artUri = uriAt;
+                        if (!uriAt.equals(curUri)) return;
+                        android.media.MediaMetadata.Builder nb = new android.media.MediaMetadata.Builder()
+                                .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, ft.isEmpty() ? curTitle : ft)
+                                .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, fa.isEmpty() ? "本地音乐" : fa)
+                                .putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, duration);
+                        if (fart != null) nb.putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART, fart);
+                        if (session != null) session.setMetadata(nb.build());
+                    }
+                });
+            }
+        });
     }
 
     private void updatePlaybackState() {
@@ -763,6 +830,8 @@ public class PlaybackService extends Service {
     @Override
     public void onDestroy() {
         handler.removeCallbacks(ticker);
+        artToken++;
+        try { metaExecutor.shutdownNow(); } catch (Exception ignored) {}
         saveState();
         instance = null;
         try {
