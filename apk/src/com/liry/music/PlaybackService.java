@@ -98,6 +98,19 @@ public class PlaybackService extends Service {
     }
 
     public static void cmd(Context ctx, String command, String arg) {
+        // 服务已在运行：直接投递到主线程，避免每次点击都走 startService→onStartCommand 的队列延迟
+        if (instance != null) {
+            final PlaybackService svc = instance;
+            final String c = command;
+            final String a = arg == null ? "" : arg;
+            svc.handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    svc.handle(c, a);
+                }
+            });
+            return;
+        }
         Intent i = new Intent(ctx, PlaybackService.class);
         i.setAction(ACTION_CMD);
         i.putExtra(EXTRA_CMD, command);

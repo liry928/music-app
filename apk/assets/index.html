@@ -2,10 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no, maximum-scale=1">
 <title>音乐</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  button, .pp-icon-btn, .pp-ctrl, .pl, .row, .me-row, .pp-song-item, .pp-tab,
+  .sheet .opt, .sheet .cancel, .m-item, .pill2, .gear, .more, .back, .pp-back { touch-action: manipulation; }
   body { margin: 0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
          background: #f4f5f7; color: #1a1a1c; }
   .hidden { display: none !important; }
@@ -582,7 +584,7 @@
 
   // 批量选择
   var batchOn = false;
-  var batchWhere = 'all';   // all：从目录选歌加入歌单；pl：为当前歌单挑歌
+  var batchWhere = 'all';   // all：从目录选歌加入歌单；pl：为当前歌单挑歌；fromPl：从当前歌单选歌加入别的歌单
   var batchSel = {};
 
   // 操作面板
@@ -698,6 +700,15 @@
         orphan = !!s.orphan;
         if (page !== 'home') renderListPage();
         if (ppQueueOpen) renderQueueSheet();
+        // 歌曲变了且详情页开着：播放封面切换动画
+        if (playerOpen && curUri && curUri !== lastShownUri) {
+          var dir = pendingCoverDir;
+          if (!dir) dir = (baseIndex >= 0 && prevBaseIndex >= 0 && baseIndex < prevBaseIndex) ? 1 : -1;
+          pendingCoverDir = 0;
+          playCoverSwitch(dir);
+        }
+        if (playerOpen && curUri) lastShownUri = curUri;
+        prevBaseIndex = baseIndex;
       }
       updatePlayer();
       if (event === 'error') toast('无法播放该音频');
@@ -805,8 +816,12 @@
       var p = playlistById(openPlId);
       if (!p) { openPlId = null; showPage('home'); return; }
       titleEl.textContent = p.name;
-      actEl.innerHTML = '<button class="pill2" onclick="startBatch(\'pl\')">批量添加</button>' +
-        '<button class="pill2" onclick="openPlaylistMenu()">⋯</button>';
+      if (batchOn) {
+        actEl.innerHTML = '<button class="pill2" onclick="cancelBatch()">取消批量</button>';
+      } else {
+        actEl.innerHTML = '<button class="pill2" onclick="openBatchAddMenu()">批量添加</button>' +
+          '<button class="pill2" onclick="openPlaylistMenu()">⋯</button>';
+      }
       if (!p.uris.length) {
         body.innerHTML = '<div class="empty">这个歌单还是空的<br>点右上「批量添加」从目录里挑歌</div>';
       } else {
@@ -925,9 +940,11 @@
   function startBatch(where) {
     batchOn = true; batchWhere = where; batchSel = {};
     if (where === 'pl') page = 'all';
+    if (where === 'fromPl') page = 'pl';
     document.getElementById('batchBar').className = 'batchbar';
     document.getElementById('mini').className = 'mini hidden';
-    document.getElementById('batchOk').textContent = where === 'pl' ? '加入本歌单' : '加入歌单';
+    document.getElementById('batchOk').textContent = where === 'pl' ? '加入本歌单'
+      : (where === 'fromPl' ? '添加到其他歌单' : '加入歌单');
     document.getElementById('batchOk').disabled = true;
     renderListPage();
     updateBatchCnt();
@@ -938,7 +955,7 @@
     batchOn = false; batchSel = {}; batchWhere = 'all';
     document.getElementById('batchBar').className = 'batchbar hidden';
     document.getElementById('mini').className = 'mini';
-    if (back === 'pl') page = 'pl';
+    if (back === 'pl' || back === 'fromPl') page = 'pl';
     renderListPage();
   }
 
@@ -954,9 +971,24 @@
   }
   function selectAllBatch() {
     var n = 0;
-    for (var i = 0; i < allSongs.length; i++) { batchSel[allSongs[i].uri] = true; n++; }
+    if (batchWhere === 'fromPl') {
+      var p = playlistById(openPlId);
+      if (p) for (var j = 0; j < p.uris.length; j++) { batchSel[p.uris[j]] = true; n++; }
+    } else {
+      for (var i = 0; i < allSongs.length; i++) { batchSel[allSongs[i].uri] = true; n++; }
+    }
     renderListPage(); updateBatchCnt();
     toast('已全选 ' + n + ' 首');
+  }
+  function playlistPickerHtml() {
+    var html = '';
+    for (var i = 0; i < playlists.length; i++) {
+      if (batchWhere === 'fromPl' && playlists[i].id === openPlId) continue;  // 从歌单选歌时不回到原歌单
+      html += '<div class="m-item" data-id="' + playlists[i].id + '" onclick="pickItem(this)">' +
+        esc(playlists[i].name) + '<span style="margin-left:auto;color:#8e8e93;font-size:13px;">' +
+        playlists[i].uris.length + ' 首</span></div>';
+    }
+    return html;
   }
   function confirmBatch() {
     var uris = Object.keys(batchSel);
@@ -969,7 +1001,13 @@
       toast('已加入 ' + n + ' 首到「' + p.name + '」' + (n < uris.length ? '，跳过 ' + (uris.length - n) + ' 首重复' : ''));
       return;
     }
-    if (!playlists.length) { promptNewPlaylist(); return; }
+    // all：从全部歌曲选；fromPl：从当前歌单选，都弹歌单选择器
+    var pickable = 0;
+    for (var i = 0; i < playlists.length; i++) {
+      if (batchWhere === 'fromPl' && playlists[i].id === openPlId) continue;
+      pickable++;
+    }
+    if (!pickable) { toast('没有其他歌单可添加，请先新建歌单'); return; }
     openModal('加入哪个歌单', playlistPickerHtml(), '加入', function(){
       var sel = document.querySelector('#gBody .m-item.on');
       if (!sel) { toast('请选择一个歌单'); return false; }
@@ -981,15 +1019,6 @@
     });
   }
 
-  function playlistPickerHtml() {
-    var html = '';
-    for (var i = 0; i < playlists.length; i++) {
-      html += '<div class="m-item" data-id="' + playlists[i].id + '" onclick="pickItem(this)">' +
-        esc(playlists[i].name) + '<span style="margin-left:auto;color:#8e8e93;font-size:13px;">' +
-        playlists[i].uris.length + ' 首</span></div>';
-    }
-    return html;
-  }
   function pickItem(el) {
     var items = document.querySelectorAll('#gBody .m-item');
     for (var i = 0; i < items.length; i++) items[i].className = 'm-item';
@@ -1057,13 +1086,28 @@
       '</div><div class="sb">' + esc(sub) + '</div></div>', rows);
   }
 
+  function openBatchAddMenu() {
+    var p = playlistById(openPlId);
+    if (!p) return;
+    menuCtx = { kind: 'plMenu', id: p.id };
+    var rows = [
+      { icon: 'batch', label: '从全部歌曲添加', act: "doMenu('batchAdd')" }
+    ];
+    var hasOther = false;
+    for (var i = 0; i < playlists.length; i++) if (playlists[i].id !== openPlId) hasOther = true;
+    if (hasOther) rows.push({ icon: 'batch', label: '从其他歌单批量添加', act: "doMenu('batchFrom')" });
+    openSheet('<div class="cv">' + ic('music') + '</div><div class="hinfo"><div class="nm">批量添加</div><div class="sb">' +
+      esc(p.name) + ' · ' + p.uris.length + ' 首</div></div>', rows);
+  }
+
   function openPlaylistMenu() {
     var p = playlistById(openPlId);
     if (!p) return;
     menuCtx = { kind: 'plMenu', id: p.id };
     var rows = [
       { icon: 'play', label: '播放全部', act: "doMenu('playAll')" },
-      { icon: 'batch', label: '批量添加', act: "doMenu('batchAdd')" }
+      { icon: 'batch', label: '从全部歌曲添加', act: "doMenu('batchAdd')" },
+      { icon: 'batch', label: '从其他歌单批量添加', act: "doMenu('batchFrom')" }
     ];
     if (p.id !== FAV_ID) {
       rows.push({ icon: 'rename', label: '重命名歌单', act: "doMenu('rename')" });
@@ -1088,7 +1132,7 @@
     else if (action === 'queueBaseRemove') cmd('removeBase', c.uri);
     else if (action === 'queueUpRemove') cmd('removeUpNext', c.uri);
     else if (action === 'batch') {
-      if (c.kind === 'pl') startBatch('pl');
+      if (c.kind === 'pl') startBatch('fromPl');
       else if (page === 'all') startBatch('all');
     }
     else if (action === 'playAll') {
@@ -1096,6 +1140,7 @@
       if (pl && pl.uris.length) playFromPlaylist(pl.id, pl.uris[0]);
     }
     else if (action === 'batchAdd') startBatch('pl');
+    else if (action === 'batchFrom') startBatch('fromPl');
     else if (action === 'rename') renamePlaylist();
     else if (action === 'delete') deletePlaylist();
     else if (action === 'changeDir') AndroidMusic.pickDirectory();
@@ -1188,6 +1233,25 @@
     artistCache[uri] = a;
     return a;
   }
+  // 歌手读取走桥会阻塞（读音频标签），放到渲染之后异步补上，避免切歌/点按钮时卡一下
+  var artistPending = {};
+  function fillArtist(uri) {
+    var el = document.getElementById('ppArtist');
+    if (!el) return;
+    if (!uri) { el.textContent = '本地音乐'; return; }
+    if (Object.prototype.hasOwnProperty.call(artistCache, uri)) { el.textContent = artistCache[uri]; return; }
+    el.textContent = '未知歌手';
+    if (artistPending[uri]) return;
+    artistPending[uri] = true;
+    setTimeout(function() {
+      var a = getArtist(uri);
+      artistPending[uri] = false;
+      if (curUri === uri) {
+        var cur = document.getElementById('ppArtist');
+        if (cur) cur.textContent = a;
+      }
+    }, 0);
+  }
   function renderLyric(main, sub) {
     lyricText.main = main || '';
     lyricText.sub = sub || '';
@@ -1196,11 +1260,48 @@
   }
   window.__setLyrics = function(main, sub) { renderLyric(main, sub); };
 
+  var coverSwitching = false;
+  var lastShownUri = '';
+  var pendingCoverDir = 0;
+  var prevBaseIndex = -1;
+  var coverSwitchToken = 0;
+  // 切歌时播放封面切换动画，direction: -1 下一首(向左滑出) / 1 上一首
+  function playCoverSwitch(direction) {
+    var img = document.getElementById('playerCover');
+    if (!img) return;
+    var token = ++coverSwitchToken;
+    var dir = direction < 0 ? -1 : 1;
+    var outName = dir < 0 ? 'ppCoverOutL' : 'ppCoverOutR';
+    var inName = dir < 0 ? 'ppCoverInR' : 'ppCoverInL';
+    img.style.animation = 'none';
+    img.style.transform = 'rotate(0deg)';
+    void img.offsetWidth;
+    // 用内联 keyframes 传方向，避免多套 class
+    var sheet = document.getElementById('ppKeyframes');
+    if (!sheet) { sheet = document.createElement('style'); sheet.id = 'ppKeyframes'; document.head.appendChild(sheet); }
+    sheet.textContent =
+      '@keyframes ' + outName + '{to{transform:translateX(' + (dir * 58) + 'px) scale(.86);opacity:0}}' +
+      '@keyframes ' + inName + '{from{transform:translateX(' + (-dir * 58) + 'px) scale(.86);opacity:0}to{transform:translateX(0) scale(1);opacity:1}}';
+    img.style.animation = outName + ' .16s ease-in';
+    coverSwitching = true;
+    setTimeout(function() {
+      if (token !== coverSwitchToken) return;
+      img.style.animation = inName + ' .22s cubic-bezier(.22,.9,.3,1)';
+      setTimeout(function() {
+        if (token !== coverSwitchToken) return;
+        img.style.animation = '';
+        img.style.transform = '';
+        coverSwitching = false;
+      }, 230);
+    }, 150);
+  }
+
   function renderPlayer() {
     var title = curTitle || (curUri ? songName(curUri) : '');
     document.getElementById('ppTitle').textContent = title || '未播放';
-    document.getElementById('ppArtist').textContent = curUri ? getArtist(curUri) : '本地音乐';
-    document.getElementById('playerCover').className = 'pp-cover' + (playing ? ' playing' : '');
+    document.getElementById('ppArtist').textContent = curUri ? (artistCache[curUri] || '未知歌手') : '本地音乐';
+    if (curUri) fillArtist(curUri);
+    if (!coverSwitching) document.getElementById('playerCover').className = 'pp-cover' + (playing ? ' playing' : '');
     document.getElementById('ppPlay').setAttribute('aria-label', playing ? '暂停' : '播放');
     document.getElementById('ppIconPlay').style.display = playing ? 'none' : 'block';
     document.getElementById('ppIconPause').style.display = playing ? 'block' : 'none';
@@ -1221,23 +1322,23 @@
   }
 
   // 封面左右滑动切歌：距离或松手速度满足其一即可，底片不动
-  // 慢拖到封面宽度约 38% 才切；轻快一甩（位移≥20px 且松手速度≥0.5px/ms）也切；垂直滑动、轻碰、取消都不切
+  // 慢拖到 220px 才切；轻快一甩（位移≥20px 且松手速度≥0.5px/ms）也切；垂直滑动、轻碰、取消都不切
   var coverRingEl = document.querySelector('.pp-cover-ring');
   var coverDragStartX = 0, coverDragStartY = 0, coverDragDx = 0, coverDragDy = 0;
   var coverDragging = false, coverPointerId = null;
   var coverSamples = [], coverDownTime = 0;
   var COVER_SWIPE_MIN_DISPLACEMENT = 16;
-  var COVER_SWIPE_DISTANCE_RATIO = 0.38;
+  var COVER_SWIPE_DISTANCE = 220;        // 慢拖切歌距离（px）
   var COVER_SWIPE_FLICK_DISTANCE = 20;   // 快甩也要有最小位移，防轻碰
   var COVER_SWIPE_FLICK_SPEED = 0.5;     // px/ms，约 500px/s
   var COVER_SWIPE_SPEED_WINDOW = 100;
   function coverNow() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
   // 判定：返回 -1 下一首 / 1 上一首 / 0 不切。v 为松手速度（px/ms，向右为正）
-  // 慢拖：位移到封面宽度 38% 才切，速度不参与；快甩：位移≥20px 且松手速度≥0.5px/ms 就切
+  // 慢拖：位移到 220px 才切，速度不参与；快甩：位移≥20px 且松手速度≥0.5px/ms 就切
   function coverSwipeDecision(dx, dy, width, v) {
     if (Math.abs(dx) < COVER_SWIPE_MIN_DISPLACEMENT) return 0;
     if (!(Math.abs(dx) > Math.abs(dy) * 1.3)) return 0;
-    var farEnough = Math.abs(dx) >= (width || 250) * COVER_SWIPE_DISTANCE_RATIO;
+    var farEnough = Math.abs(dx) >= COVER_SWIPE_DISTANCE;
     // 快甩要求速度方向与位移方向一致，拖远又滑回来不算甩
     var fastEnough = Math.abs(dx) >= COVER_SWIPE_FLICK_DISTANCE
         && Math.abs(v || 0) >= COVER_SWIPE_FLICK_SPEED
@@ -1292,8 +1393,8 @@
         switchDir = coverSwipeDecision(dx, dy, coverRingEl.offsetWidth, v);
         coverSamples = [];
       }
-      if (switchDir < 0) cmd('next', '');
-      else if (switchDir > 0) cmd('prev', '');
+      if (switchDir < 0) { pendingCoverDir = -1; cmd('next', ''); }
+      else if (switchDir > 0) { pendingCoverDir = 1; cmd('prev', ''); }
       coverRingEl.style.transform = 'translateY(-18px)';
     };
     coverRingEl.addEventListener('pointerup', function(e) { endCoverSwipe(e, false); });
@@ -1304,6 +1405,7 @@
     if (!curUri) { toast('还没有播放歌曲'); return; }
     var el = document.getElementById('playerPage');
     playerOpen = true;
+    lastShownUri = curUri;
     renderPlayer();
     el.style.display = 'flex';
     void el.offsetHeight;
