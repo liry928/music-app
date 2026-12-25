@@ -3,6 +3,7 @@ package com.liry.music;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -10,6 +11,7 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.media.MediaMetadataRetriever;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import android.net.Uri;
@@ -763,6 +765,52 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String getVersion() {
             return currentVersionName();
+        }
+
+        @JavascriptInterface
+        public void shareSong(final String uri, final String title) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Uri u = Uri.parse(uri);
+                        Intent i = new Intent(Intent.ACTION_SEND);
+                        i.setType("audio/*");
+                        i.putExtra(Intent.EXTRA_STREAM, u);
+                        i.putExtra(Intent.EXTRA_SUBJECT, title == null ? "" : title);
+                        i.putExtra(Intent.EXTRA_TEXT, title == null ? "" : title);
+                        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        i.setClipData(ClipData.newRawUri(title == null ? "music" : title, u));
+                        startActivity(Intent.createChooser(i, "分享歌曲"));
+                    } catch (Exception e) {
+                        toast("无法分享");
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String getArtist(String uri) {
+            if (uri == null || uri.isEmpty()) return "未知歌手";
+            MediaMetadataRetriever r = null;
+            try {
+                r = new MediaMetadataRetriever();
+                r.setDataSource(MainActivity.this, Uri.parse(uri));
+                String a = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST);
+                if (a == null || a.trim().isEmpty()) {
+                    a = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST);
+                }
+                if (a != null) {
+                    a = a.trim();
+                    if (!a.isEmpty()) return a;
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (r != null) {
+                    try { r.release(); } catch (Exception ignored) {}
+                }
+            }
+            return "未知歌手";
         }
     }
 
