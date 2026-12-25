@@ -39,7 +39,7 @@ Android 本地音乐播放器（MVP），纯本地播放，无联网上传。
 - 新功能：升 minor（`1.0 → 1.1`）
 - 优化 / 修 bug：升 patch（`1.0 → 1.0.1`）
 
-版本对照：1.0 = versionCode 1，1.1 = versionCode 2，1.2 = versionCode 3，1.3 = versionCode 4，1.4 = versionCode 5，1.4.1 = versionCode 6，1.4.2 = versionCode 7，1.4.3 = versionCode 8，1.4.4 = versionCode 9，1.4.5 = versionCode 10，1.4.6 = versionCode 11，1.4.7 = versionCode 12，1.4.8 = versionCode 13。
+版本对照：1.0 = versionCode 1，1.1 = versionCode 2，1.2 = versionCode 3，1.3 = versionCode 4，1.4 = versionCode 5，1.4.1 = versionCode 6，1.4.2 = versionCode 7，1.4.3 = versionCode 8，1.4.4 = versionCode 9，1.4.5 = versionCode 10，1.4.6 = versionCode 11，1.4.7 = versionCode 12，1.4.8 = versionCode 13，1.4.9 = versionCode 14。
 
 ## 下载
 

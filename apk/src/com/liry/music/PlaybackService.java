@@ -23,6 +23,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -48,6 +49,7 @@ public class PlaybackService extends Service {
     public static final String EXTRA_EVENT = "event";
     public static final String PREF_NAME = "music_prefs";
     public static final String PREF_STATE = "service_state";
+    public static final String PREF_STATS = "play_stats";
 
     private static final String CHANNEL_ID = "music_playback";
     private static final int NOTIF_ID = 1001;
@@ -66,6 +68,7 @@ public class PlaybackService extends Service {
     private final Runnable ticker = new Runnable() {
         @Override
         public void run() {
+            accumulatePlayTime();
             emitState("tick");
             handler.postDelayed(this, 500);
         }
@@ -104,6 +107,15 @@ public class PlaybackService extends Service {
     private final java.util.concurrent.ExecutorService metaExecutor =
             java.util.concurrent.Executors.newSingleThreadExecutor();
     private final Random random = new Random();
+
+    // 播放统计：uri -> {累计播放毫秒, 播放次数}
+    private final java.util.HashMap<String, long[]> playStats = new java.util.HashMap<>();
+    private String statUri = "";
+    private long statSessionMs = 0;
+    private boolean statCounted = false;
+    private int statTicks = 0;
+    private boolean statsDirty = false;
+    private long lastTickAt = 0;
 
     public static boolean isRunning() {
         return instance != null;
@@ -219,6 +231,7 @@ public class PlaybackService extends Service {
         });
         setupSession();
         createChannel();
+        loadStats();
         handler.post(ticker);
     }
 
@@ -504,6 +517,7 @@ public class PlaybackService extends Service {
         } catch (Exception ignored) {}
         playing = false;
         seeking = false;
+        if (statsDirty) saveStats();
         baseIndex = -1;
         curFromUpNext = false;
         orphan = false;
@@ -515,6 +529,14 @@ public class PlaybackService extends Service {
     }
 
     private void loadCurrent(boolean autoPlay, int startPos) {
+        // 换歌（或从头重播）时重新开始一次播放会话；出错重试（startPos>0）延续原会话
+        if (!(curUri.equals(statUri) && startPos > 0)) {
+            if (statsDirty) saveStats();
+            statUri = curUri;
+            statSessionMs = 0;
+            statCounted = false;
+            statTicks = 0;
+        }
         playing = autoPlay;
         seeking = true;
         position = startPos;
@@ -569,6 +591,7 @@ public class PlaybackService extends Service {
             pendingPlayAfterSeek = false;
             pauseByFocusLoss = false;   // 用户手动暂停：之后即使收到 GAIN 也不自动恢复
             abandonFocus();
+            saveStats();
         }
         emitState("play");
         updateNotification();
@@ -584,6 +607,7 @@ public class PlaybackService extends Service {
         } catch (Exception ignored) {}
         playing = false;
         pendingPlayAfterSeek = false;
+        if (statsDirty) saveStats();
         emitState("play");
         updateNotification();
     }
@@ -889,6 +913,97 @@ public class PlaybackService extends Service {
         }
     }
 
+    // ==================== 播放统计埋点 ====================
+
+    // 每 500ms tick 时累加实际播放时长；累计达到该曲时长 40% 才记一次播放
+    private void accumulatePlayTime() {
+        try {
+            if (player == null || !player.isPlaying() || curUri.isEmpty() || duration <= 0) {
+                lastTickAt = 0;
+                return;
+            }
+            long now = SystemClock.elapsedRealtime();
+            long delta = lastTickAt > 0 ? now - lastTickAt : 0;
+            lastTickAt = now;
+            if (delta <= 0) return;
+            if (delta > 2000) delta = 2000;   // 长时间卡顿/休眠后不误加
+            if (!curUri.equals(statUri)) {
+                statUri = curUri;
+                statSessionMs = 0;
+                statCounted = false;
+                statTicks = 0;
+            }
+            long[] st = playStats.get(statUri);
+            if (st == null) {
+                st = new long[] { 0L, 0L };
+                playStats.put(statUri, st);
+            }
+            st[0] += delta;
+            statSessionMs += delta;
+            statsDirty = true;
+            if (!statCounted && statSessionMs >= duration * 40L / 100L) {
+                st[1] += 1;
+                statCounted = true;
+            }
+            if (++statTicks >= 20) {
+                statTicks = 0;
+                saveStats();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void loadStats() {
+        try {
+            SharedPreferences sp = getSharedPreferences(PREF_NAME, MODE_PRIVATE);
+            String s = sp.getString(PREF_STATS, "");
+            if (s == null || s.isEmpty()) return;
+            JSONObject o = new JSONObject(s);
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                JSONObject v = o.optJSONObject(k);
+                if (v == null) continue;
+                playStats.put(k, new long[] { v.optLong("ms", 0), v.optLong("count", 0) });
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void saveStats() {
+        try {
+            JSONObject o = new JSONObject();
+            for (java.util.Map.Entry<String, long[]> e : playStats.entrySet()) {
+                JSONObject v = new JSONObject();
+                v.put("ms", e.getValue()[0]);
+                v.put("count", e.getValue()[1]);
+                o.put(e.getKey(), v);
+            }
+            SharedPreferences sp = getSharedPreferences(PREF_NAME, MODE_PRIVATE);
+            sp.edit().putString(PREF_STATS, o.toString()).apply();
+            statsDirty = false;
+        } catch (Exception ignored) {
+        }
+    }
+
+    // 供界面（或后续统计页）读取
+    public static String getStatsJson() {
+        PlaybackService svc = instance;
+        if (svc == null) return "{}";
+        try {
+            JSONObject o = new JSONObject();
+            for (java.util.Map.Entry<String, long[]> e : svc.playStats.entrySet()) {
+                JSONObject v = new JSONObject();
+                v.put("ms", e.getValue()[0]);
+                v.put("count", e.getValue()[1]);
+                o.put(e.getKey(), v);
+            }
+            return o.toString();
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
     private void applyRestore() {
         try {
             SharedPreferences sp = getSharedPreferences(PREF_NAME, MODE_PRIVATE);
@@ -933,6 +1048,7 @@ public class PlaybackService extends Service {
         artToken++;
         try { metaExecutor.shutdownNow(); } catch (Exception ignored) {}
         saveState();
+        saveStats();
         instance = null;
         try {
             if (player != null) {

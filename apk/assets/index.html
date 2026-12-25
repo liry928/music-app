@@ -235,8 +235,9 @@
   .pp-handle { width: 40px; height: 4px; border-radius: 4px; background: #cfd2d8; margin: 12px auto 0; flex-shrink: 0; }
   .pp-sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 22px 10px; flex-shrink: 0; }
   .pp-tabs { display: flex; gap: 18px; align-items: center; }
-  .pp-tab { font-size: 18px; font-weight: 700; color: #1a1a1a; cursor: pointer; }
-  .pp-tab.off { font-size: 15px; font-weight: 400; color: #9aa0a6; }
+  .pp-tab { font-size: 18px; font-weight: 700; color: #1a1a1a; }
+  .pp-tab-src { font-size: 13px; color: #9aa0a6; max-width: 180px; overflow: hidden;
+                text-overflow: ellipsis; white-space: nowrap; }
   .pp-sheet-tools { display: flex; gap: 18px; }
   .pp-sheet-tools .pp-icon-btn { background: #fff; box-shadow: 0 3px 10px rgba(0,0,0,.06); width: 38px; height: 38px; border-radius: 13px; }
   .pp-song-list { overflow-y: auto; padding: 4px 0 calc(30px + env(safe-area-inset-bottom)); }
@@ -506,8 +507,8 @@
   <div class="pp-handle"></div>
   <div class="pp-sheet-head">
     <div class="pp-tabs">
-      <div class="pp-tab" id="ppTabCurrent" onclick="switchQueueTab('current')">当前播放</div>
-      <div class="pp-tab off" id="ppTabFav" onclick="switchQueueTab('fav')">收藏</div>
+      <div class="pp-tab" id="ppTabCurrent">播放列表</div>
+      <div class="pp-tab-src" id="ppQueueSrc"></div>
     </div>
     <div class="pp-sheet-tools">
       <button class="pp-icon-btn" id="ppClearBtn" onclick="clearQueue()" aria-label="清空列表">
@@ -612,6 +613,7 @@
   // 操作面板
   var sheetOpen = false;
   var listDirty = false;   // 详情页开着时列表先不重画，关闭后再补
+  var queueScrollPending = false;
   var menuCtx = null;
 
   var gHandler = null;
@@ -758,7 +760,20 @@
       home.className = 'phone hidden';
       list.className = 'page';
       renderListPage();
+      scrollListToCurrent();
     }
+  }
+  // 进入列表页时把正在播放的那行滚到视口中间附近；只在进入时执行一次，不随切歌跟随
+  function scrollListToCurrent() {
+    if (batchOn || page === 'home') return;
+    var body = document.getElementById('listBody');
+    if (!body) return;
+    var el = body.querySelector('.row.cur');
+    if (!el) return;
+    var r = el.getBoundingClientRect();
+    if (!r.height) return;
+    var y = window.pageYOffset + r.top + r.height / 2 - window.innerHeight / 2;
+    window.scrollTo(0, Math.max(0, y));
   }
   function navBack() {
     if (batchOn) { cancelBatch(); return; }
@@ -1564,6 +1579,7 @@
   // ==================== 详情页播放列表面板 ====================
   function openQueueSheet() {
     ppQueueOpen = true;
+    queueScrollPending = true;   // 只在打开时定位当前播放，之后不跟随切歌
     document.getElementById('ppQueueMask').className = 'pp-mask open';
     var sh = document.getElementById('ppQueueSheet');
     sh.style.visibility = 'visible';
@@ -1577,12 +1593,6 @@
     sh.className = 'pp-sheet';
     setTimeout(function(){ if (!ppQueueOpen) sh.style.visibility = 'hidden'; }, 320);
   }
-  function switchQueueTab(t) {
-    ppQueueTab = t;
-    document.getElementById('ppTabCurrent').className = 'pp-tab' + (t === 'current' ? '' : ' off');
-    document.getElementById('ppTabFav').className = 'pp-tab' + (t === 'fav' ? '' : ' off');
-    renderQueueSheet();
-  }
   var ICON_TRASH_SMALL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/></svg>';
   function ppItemHtml(idxHtml, uri, name, active, onTap, delAct) {
     return '<div class="pp-song-item' + (active ? ' active' : '') + '" onclick="' + onTap + '">' +
@@ -1592,40 +1602,39 @@
   }
   function renderQueueSheet() {
     var list = document.getElementById('ppSongList');
+    var srcEl = document.getElementById('ppQueueSrc');
+    if (srcEl) srcEl.textContent = queueSource || '';
     var html = '';
-    if (ppQueueTab === 'current') {
-      for (var b = 0; b < base.length; b++) {
-        var active = (curUri === base[b] && !curFromUpNext && !orphan);
-        var lead = active
-          ? '<div class="pp-eq"><span></span><span></span><span></span></div>'
-          : '<div class="pp-song-idx">' + (b < 9 ? '0' : '') + (b + 1) + '</div>';
-        html += ppItemHtml(lead, base[b], baseTitles[b] || songName(base[b]), active,
-          "cmd('playAt','" + b + "')", "cmd('removeBase','" + jsq(base[b]) + "')");
-      }
-      for (var u = 0; u < upNext.length; u++) {
-        var activeU = (curUri === upNext[u] && curFromUpNext);
-        html += ppItemHtml('<div class="pp-song-idx">↑</div>', upNext[u], upNextTitles[u] || songName(upNext[u]), activeU,
-          "cmd('playUpNextAt','" + u + "')", "cmd('removeUpNext','" + jsq(upNext[u]) + "')");
-      }
-      if (!base.length && !upNext.length) {
-        html = '<div class="empty">播放列表是空的<br>在「全部歌曲」或歌单里点一首歌就开始播放</div>';
-      }
-    } else {
-      var f = playlistById(FAV_ID);
-      var uris = f ? f.uris : [];
-      if (!uris.length) {
-        html = '<div class="empty">还没有喜欢的歌曲<br>在播放页点红心即可收藏</div>';
-      } else {
-        for (var i = 0; i < uris.length; i++) {
-          html += ppItemHtml('<div class="pp-song-idx">' + (i < 9 ? '0' : '') + (i + 1) + '</div>', uris[i], songName(uris[i]),
-            curUri === uris[i], "playFromPlaylist('" + jsq(FAV_ID) + "','" + jsq(uris[i]) + "')",
-            "toggleLikeUri('" + jsq(uris[i]) + "')");
-        }
-      }
+    for (var b = 0; b < base.length; b++) {
+      var active = (curUri === base[b] && !curFromUpNext && !orphan);
+      var lead = active
+        ? '<div class="pp-eq"><span></span><span></span><span></span></div>'
+        : '<div class="pp-song-idx">' + (b < 9 ? '0' : '') + (b + 1) + '</div>';
+      html += ppItemHtml(lead, base[b], baseTitles[b] || songName(base[b]), active,
+        "cmd('playAt','" + b + "')", "cmd('removeBase','" + jsq(base[b]) + "')");
+    }
+    for (var u = 0; u < upNext.length; u++) {
+      var activeU = (curUri === upNext[u] && curFromUpNext);
+      html += ppItemHtml('<div class="pp-song-idx">↑</div>', upNext[u], upNextTitles[u] || songName(upNext[u]), activeU,
+        "cmd('playUpNextAt','" + u + "')", "cmd('removeUpNext','" + jsq(upNext[u]) + "')");
+    }
+    if (!base.length && !upNext.length) {
+      html = '<div class="empty">播放列表是空的<br>在「全部歌曲」或歌单里点一首歌就开始播放</div>';
     }
     list.innerHTML = html;
-    var clearBtn = document.getElementById('ppClearBtn');
-    clearBtn.style.visibility = ppQueueTab === 'current' ? 'visible' : 'hidden';
+    scrollQueueToCurrent();
+  }
+  // 打开播放列表时定位到正在播放的那一首（只在打开时一次，之后不跟随）
+  function scrollQueueToCurrent() {
+    if (!queueScrollPending) return;
+    queueScrollPending = false;
+    var list = document.getElementById('ppSongList');
+    if (!list) return;
+    var el = list.querySelector('.pp-song-item.active');
+    if (!el) return;
+    var lr = list.getBoundingClientRect(), er = el.getBoundingClientRect();
+    var top = list.scrollTop + (er.top - lr.top) - list.clientHeight / 2 + er.height / 2;
+    list.scrollTop = Math.max(0, top);
   }
   function toggleLikeUri(uri) {
     var f = ensureFav();
