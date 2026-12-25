@@ -292,7 +292,7 @@
              outline: none; font-family: inherit; }
   .m-input:focus { border-color: #3a6df0; }
 
-  .toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%);
+  .toast { position: fixed; left: 50%; top: 57%; bottom: auto; transform: translate(-50%, -50%);
            background: rgba(0,0,0,0.78); color: #fff; font-size: 14px; padding: 10px 18px;
            border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 3000;
            max-width: 86%; text-align: center; }
@@ -1191,7 +1191,8 @@
   }
 
   function onSeek(v) {
-    var ms = Math.round(duration * Number(v) / 1000);
+    var maxMs = duration > 500 ? duration - 500 : duration;
+    var ms = Math.round(maxMs * Number(v) / 1000);
     position = ms;
     cmd('seek', String(ms));
   }
@@ -1292,6 +1293,7 @@
     document.getElementById('lyricMain').textContent = lyricText.main;
     document.getElementById('lyricSub').textContent = lyricText.sub;
   }
+  window.__toast = function(msg) { toast(msg); };
   window.__setLyrics = function(main, sub) { renderLyric(main, sub); };
 
   var lastShownUri = '';

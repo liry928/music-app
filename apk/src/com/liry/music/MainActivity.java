@@ -749,7 +749,11 @@ public class MainActivity extends Activity {
     }
 
     private void toast(final String msg) {
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+        try {
+            webView.evaluateJavascript("window.__toast && window.__toast(" + jsQuote(msg) + ");", null);
+        } catch (Exception e) {
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+        }
     }
 
     // ==================== JS Bridge ====================

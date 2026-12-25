@@ -23,7 +23,6 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
-import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -88,6 +87,10 @@ public class PlaybackService extends Service {
     private boolean playing = false;
     private boolean seeking = false;
     private boolean pauseByFocusLoss = false;
+    private boolean ducked = false;
+    private boolean pendingPlayAfterSeek = false;
+    private int errorRetries = 0;
+    private boolean switching = false;   // onCompletion 正在切歌，忽略重复触发
     private boolean foregroundStarted = false;
     private int duration = 0;
     private int position = 0;
@@ -145,16 +148,28 @@ public class PlaybackService extends Service {
                 synchronized (PlaybackService.this) {
                     seeking = false;
                     duration = mp.getDuration();
-                    if (position > 0 && position < duration) {
-                        try { mp.seekTo(position); } catch (Exception ignored) {}
+                    pendingPlayAfterSeek = position > 0 && position < duration;
+                    if (pendingPlayAfterSeek) {
+                        try { mp.seekTo(position); } catch (Exception ignored) { pendingPlayAfterSeek = false; }
+                    } else if (playing) {
+                        if (startPlayback(mp)) { /* started */ }
                     }
                     updateMetadata();
-                    if (playing) {
-                        requestFocus();
-                        try { mp.start(); } catch (Exception e) { playing = false; }
-                    }
                     emitState("track");
                     updateNotification();
+                }
+            }
+        });
+        player.setOnSeekCompleteListener(new MediaPlayer.OnSeekCompleteListener() {
+            @Override
+            public void onSeekComplete(MediaPlayer mp) {
+                synchronized (PlaybackService.this) {
+                    if (pendingPlayAfterSeek) {
+                        pendingPlayAfterSeek = false;
+                        if (playing) startPlayback(mp);
+                        emitState("play");
+                    }
+                    if (ducked) { /* 音量已压低，保持 */ }
                 }
             }
         });
@@ -162,12 +177,18 @@ public class PlaybackService extends Service {
             @Override
             public void onCompletion(MediaPlayer mp) {
                 synchronized (PlaybackService.this) {
-                    if (MODE_SINGLE.equals(mode)) {
-                        loadCurrent(true, 0);   // 单曲循环：永远重复当前这首
-                    } else if (!upNextUris.isEmpty()) {
-                        playUpNextHead(true);
-                    } else {
-                        playBaseNext(true);
+                    if (switching) return;
+                    switching = true;
+                    try {
+                        if (MODE_SINGLE.equals(mode)) {
+                            loadCurrent(true, 0);   // 单曲循环：永远重复当前这首
+                        } else if (!upNextUris.isEmpty()) {
+                            playUpNextHead(true);
+                        } else {
+                            playBaseNext(true);
+                        }
+                    } finally {
+                        switching = false;
                     }
                 }
             }
@@ -176,9 +197,22 @@ public class PlaybackService extends Service {
             @Override
             public boolean onError(MediaPlayer mp, int what, int extra) {
                 synchronized (PlaybackService.this) {
-                    playing = false;
-                    Toast.makeText(PlaybackService.this, "无法播放该音频文件", Toast.LENGTH_SHORT).show();
-                    emitState("error");
+                    pendingPlayAfterSeek = false;
+                    seeking = false;
+                    boolean retry = errorRetries < 1 && !curUri.isEmpty();
+                    errorRetries++;
+                    boolean wasPlaying = playing;
+                    try { mp.reset(); } catch (Exception ignored) {}
+                    if (retry) {
+                        // 可恢复错误（如 seek 到末尾触发）：按当前位置重载一次，保持原来的播放状态
+                        final int pos = Math.max(0, position);
+                        playing = false;
+                        loadCurrent(wasPlaying, pos);
+                    } else {
+                        playing = false;
+                        emitState("error");
+                        errorRetries = 0;
+                    }
                 }
                 return true;
             }
@@ -506,14 +540,20 @@ public class PlaybackService extends Service {
             return;
         }
         if (want) {
+            pauseByFocusLoss = false;   // 用户手动播放，清掉之前的临时打断标记
             requestFocus();
             try {
                 if (seeking) {
                     playing = true;
+                } else if (position > 0 && position < duration) {
+                    // 需要先 seek 到记录位置：等 seek 完成后再 start，避免 seek 与 start 竞态报错
+                    pendingPlayAfterSeek = true;
+                    player.seekTo(position);
+                    playing = true;
                 } else {
-                    if (position > 0 && position < duration) player.seekTo(position);
                     player.start();
                     playing = true;
+                    errorRetries = 0;
                 }
             } catch (Exception e) {
                 playing = false;
@@ -526,15 +566,68 @@ public class PlaybackService extends Service {
                 }
             } catch (Exception ignored) {}
             playing = false;
+            pendingPlayAfterSeek = false;
+            pauseByFocusLoss = false;   // 用户手动暂停：之后即使收到 GAIN 也不自动恢复
             abandonFocus();
         }
         emitState("play");
         updateNotification();
     }
 
+    // 临时失去焦点时只暂停，不释放焦点请求；这样对方释放后系统才会回调 GAIN
+    private void pauseByFocus() {
+        try {
+            if (player.isPlaying()) {
+                position = player.getCurrentPosition();
+                player.pause();
+            }
+        } catch (Exception ignored) {}
+        playing = false;
+        pendingPlayAfterSeek = false;
+        emitState("play");
+        updateNotification();
+    }
+
+    private void duckByFocus() {
+        try { player.setVolume(0.3f, 0.3f); ducked = true; } catch (Exception ignored) {}
+    }
+
+    private void resumeFromFocus() {
+        if (ducked) {
+            try { player.setVolume(1f, 1f); } catch (Exception ignored) {}
+            ducked = false;
+        }
+        if (pauseByFocusLoss) {
+            pauseByFocusLoss = false;
+            setPlaying(true);
+        }
+    }
+
+    // 启动播放（需调用方已持有 synchronized(this)）。用于 onPrepared / seek 完成后的统一入口
+    private boolean startPlayback(MediaPlayer mp) {
+        requestFocus();
+        try {
+            if (ducked) restoreDuck(mp);
+            mp.start();
+            playing = true;
+            errorRetries = 0;
+            return true;
+        } catch (Exception e) {
+            playing = false;
+            return false;
+        }
+    }
+
+    // 恢复被 duck 前的音量
+    private void restoreDuck(MediaPlayer mp) {
+        ducked = false;
+        try { mp.setVolume(1f, 1f); } catch (Exception ignored) {}
+    }
+
     private void seek(int pos) {
         if (curUri.isEmpty()) return;
-        position = Math.max(0, pos);
+        int upper = duration > 500 ? duration - 500 : Math.max(0, duration - 1);
+        position = Math.max(0, Math.min(pos, upper));
         try {
             if (!seeking) player.seekTo(position);
         } catch (Exception ignored) {}
@@ -556,13 +649,20 @@ public class PlaybackService extends Service {
                             @Override
                             public void onAudioFocusChange(int focusChange) {
                                 synchronized (PlaybackService.this) {
-                                    if (focusChange == AudioManager.AUDIOFOCUS_LOSS
-                                            || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                                        pauseByFocusLoss = true;
-                                        setPlaying(false);
-                                    } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN && pauseByFocusLoss) {
+                                    if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                                        if (playing) {
+                                            pauseByFocusLoss = true;
+                                            pauseByFocus();
+                                        }
+                                    } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                                        if (playing) duckByFocus();
+                                    } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+                                        resumeFromFocus();
+                                    } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
+                                        // 永久丢失：暂停并释放焦点，不自动恢复
                                         pauseByFocusLoss = false;
-                                        setPlaying(true);
+                                        setPlaying(false);
+                                        abandonFocus();
                                     }
                                 }
                             }
@@ -575,7 +675,7 @@ public class PlaybackService extends Service {
                 @Override
                 public void onAudioFocusChange(int focusChange) {
                     if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
-                        pauseByFocusLoss = true;
+                        pauseByFocusLoss = false;
                         setPlaying(false);
                     }
                 }
