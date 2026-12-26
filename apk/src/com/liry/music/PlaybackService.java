@@ -544,10 +544,16 @@ public class PlaybackService extends Service {
         seeking = true;
         position = startPos;
         duration = 0;
+        long loadStart = SystemClock.elapsedRealtime();
         try {
             player.reset();
+            long t0 = SystemClock.elapsedRealtime();
             player.setDataSource(this, Uri.parse(curUri));
+            long t1 = SystemClock.elapsedRealtime();
             player.prepareAsync();
+            long t2 = SystemClock.elapsedRealtime();
+            AppLog.i("Load", "reset=" + (t0 - loadStart) + "ms setDataSource=" + (t1 - t0)
+                    + "ms prepareAsync=" + (t2 - t1) + "ms uri=" + curUri);
         } catch (Exception e) {
             seeking = false;
             playing = false;
@@ -556,7 +562,9 @@ public class PlaybackService extends Service {
             return;
         }
         emitState("track");
+        long n0 = SystemClock.elapsedRealtime();
         updateNotification();
+        AppLog.i("Load", "emitState+notify=" + (SystemClock.elapsedRealtime() - n0) + "ms");
     }
 
     private void setPlaying(boolean want) {

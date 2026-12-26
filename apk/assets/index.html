@@ -196,19 +196,21 @@
                    transform: translateY(-18px); touch-action: none; user-select: none; }
   .pp-cover-track { position: absolute; inset: 0; will-change: transform; }
   .pp-cover-ring { position: absolute; left: 0; top: 0; width: 250px; height: 250px; z-index: 2;
-                   border-radius: 50%; background: #fff; box-shadow: 0 18px 45px rgba(0,0,0,.12);
-                   overflow: hidden; }
-  /* 相邻封面平时隐藏，拖动超过一小段才出现；中心距 390，封面 250 → 空隙 140 */
+                   border-radius: 50%; background: transparent; box-shadow: 0 18px 45px rgba(0,0,0,.12);
+                   pointer-events: none; }
+  /* 相邻封面平时隐藏，拖动超过一小段才出现；中心距 390，封面 250 → 空隙 140
+     封面图本身是圆形（透明角），容器不再做 overflow 裁切，减少每帧软件绘制 */
   .pp-cover-side { position: absolute; top: 0; width: 250px; height: 250px; z-index: 1;
-                   border-radius: 50%; overflow: hidden; box-shadow: 0 10px 28px rgba(0,0,0,.10);
-                   pointer-events: none; opacity: 0; transition: opacity .12s linear; }
-  .pp-cover-side.show { opacity: 1; }
+                   border-radius: 50%; box-shadow: 0 10px 28px rgba(0,0,0,.10);
+                   pointer-events: none; visibility: hidden; }
+  .pp-cover-side.show { visibility: visible; }
   .pp-cover-side.left { left: -390px; }
   .pp-cover-side.right { left: 390px; }
-  .pp-cover-side img { width: 100%; height: 100%; display: block; border-radius: 50%;
-                       object-fit: cover; pointer-events: none; }
-  .pp-cover { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block;
+  .pp-cover-side img { width: 100%; height: 100%; display: block; pointer-events: none; }
+  .pp-cover { width: 100%; height: 100%; display: block; pointer-events: none;
               animation: ppSpin 24s linear infinite; animation-play-state: paused; }
+  /* 内置封面是带透明角的圆形图，不用裁切；用户自定义的方形封面才需要圆角裁切 */
+  .pp-cover-side img.clip, .pp-cover.clip { border-radius: 50%; }
   .pp-cover.playing { animation-play-state: running; }
   @keyframes ppSpin { to { transform: rotate(360deg); } }
 
@@ -448,11 +450,11 @@
     <div class="pp-disc-base"><div class="pp-disc-center"><div class="pp-disc-hub"></div></div></div>
     <div class="pp-cover-stage">
       <div class="pp-cover-track" id="coverTrack">
-        <div class="pp-cover-side left" id="slotPrev"><img id="coverPrev" src="cover_s.jpg" alt="" draggable="false"></div>
+        <div class="pp-cover-side left" id="slotPrev"><img id="coverPrev" src="cover_c.webp" alt="" draggable="false"></div>
         <div class="pp-cover-ring" id="coverRing">
-          <img class="pp-cover" id="playerCover" src="cover_s.jpg" alt="封面" draggable="false">
+          <img class="pp-cover" id="playerCover" src="cover_c.webp" alt="封面" draggable="false">
         </div>
-        <div class="pp-cover-side right" id="slotNext"><img id="coverNext" src="cover_s.jpg" alt="" draggable="false"></div>
+        <div class="pp-cover-side right" id="slotNext"><img id="coverNext" src="cover_c.webp" alt="" draggable="false"></div>
       </div>
     </div>
     <div class="pp-side-actions">
@@ -1263,10 +1265,10 @@
         var raw = AndroidMusic.getArtistCovers();
         var m = JSON.parse(raw || '{}');
         // warma 默认两张内置封面
-        if (!m.warma) m.warma = { c1: 'cover_s.jpg', c2: 'cover2_s.jpg' };
+        if (!m.warma) m.warma = { c1: 'cover_c.webp', c2: 'cover2_c.webp' };
         else {
-          if (!m.warma.c1) m.warma.c1 = 'cover_s.jpg';
-          if (!m.warma.c2) m.warma.c2 = 'cover2_s.jpg';
+          if (!m.warma.c1) m.warma.c1 = 'cover_c.webp';
+          if (!m.warma.c2) m.warma.c2 = 'cover2_c.webp';
         }
         artistCovers = m;
       }
@@ -1331,7 +1333,7 @@
           if (AndroidMusic.addArtistCoverName) {
             var raw = AndroidMusic.addArtistCoverName(name);
             var m = JSON.parse(raw || '{}');
-            if (!m.warma) m.warma = { c1: 'cover_s.jpg', c2: 'cover2_s.jpg' };
+            if (!m.warma) m.warma = { c1: 'cover_c.webp', c2: 'cover2_c.webp' };
             artistCovers = m;
           } else {
             artistCovers[name] = artistCovers[name] || { c1: '', c2: '' };
@@ -1350,7 +1352,6 @@
     if (artistCoverSheetOpen) renderArtistCoverSheet(false);
     if (!coverBusy) updateCoverImages();
   };
-
   // ==================== 日志 ====================
   function openLogs() {
     var text = '';
@@ -1518,9 +1519,10 @@
   var coverBusy = false;
   var coverAck = false;        // 切歌回包已到
   var coverAnimDone = false;   // 封面滑动动画已放完
+  var coverSeq = 0;            // 每次切歌动画的序号，旧回调不能影响新一次
   var coverReboundTimer = 0;
   // 歌手封面表：artist -> { c1, c2 }；值为 data URI 或 assets 内文件名
-  var artistCovers = { 'warma': { c1: 'cover_s.jpg', c2: 'cover2_s.jpg' } };
+  var artistCovers = { 'warma': { c1: 'cover_c.webp', c2: 'cover2_c.webp' } };
 
   function artistOf(uri) {
     if (!uri) return '未知歌手';
@@ -1529,7 +1531,7 @@
   function coverPairFor(artist) {
     var v = artistCovers[artist];
     if (v && (v.c1 || v.c2)) return [v.c1 || v.c2, v.c2 || v.c1];
-    return ['cover_s.jpg', 'cover2_s.jpg'];
+    return ['cover_c.webp', 'cover2_c.webp'];
   }
   function songIndexInList(uri) {
     var i = base.indexOf(uri);
@@ -1560,6 +1562,11 @@
     if (artistOf(u) === '未知歌手') return fallback;
     return coverFor(u);
   }
+  // 内置封面是带透明角的圆形图，不用裁切；用户自定义的方形封面才走圆角裁切
+  function needsClip(src) {
+    if (!src) return false;
+    return src !== 'cover_c.webp' && src !== 'cover2_c.webp';
+  }
   function updateCoverImages() {
     if (coverBusy) return;   // 动画中不抢图，等动画结束统一换
     var a = document.getElementById('playerCover'), b = document.getElementById('coverPrev'), c = document.getElementById('coverNext');
@@ -1573,6 +1580,9 @@
     if (changed) a.setAttribute('src', sa);
     if (b && b.getAttribute('src') !== sp) b.setAttribute('src', sp);
     if (c && c.getAttribute('src') !== sn) c.setAttribute('src', sn);
+    if (b) b.className = needsClip(sp) ? 'clip' : '';
+    if (c) c.className = needsClip(sn) ? 'clip' : '';
+    a.className = 'pp-cover' + (playing ? ' playing' : '') + (needsClip(sa) ? ' clip' : '');
     if (changed) resetCoverSpin(a);
   }
   // 换歌后让封面旋转从 0° 开始，不沿用上一首的角度（不触发强制回流）
@@ -1601,47 +1611,93 @@
     t.style.transition = animated ? 'transform ' + (ms || 240) + 'ms cubic-bezier(.22,.9,.3,1)' : 'none';
     t.style.transform = 'translate3d(' + x + 'px,0,0)';
   }
-  // 动画收尾：换图、隐藏侧边封面、归位（等一帧再改，避免和过渡同帧被合并）
-  function finishCoverSwitch() {
-    if (!coverBusy) return;
-    coverAnimDone = true;
-    if (!coverAck) return;      // 还没收到切歌回包，等回包再换图
-    doFinishCoverSwitch();
-  }
   function doFinishCoverSwitch() {
-    coverBusy = false;
+    var gen = ++coverSeq;       // 让还在排队的旧动画回调全部失效
+    swStamp('finish');
     coverAnimDone = false;
     coverAck = false;
     coverDragCommitted = false;
-    updateCoverImages();
-    resetCoverSpin(document.getElementById('playerCover'));
+    // 动画结束的同一帧不再做换图/归零，放到下一个任务里做
+    setTimeout(function() {
+      if (gen !== coverSeq) return;
+      coverBusy = false;
+      updateCoverImages();
+      resetCoverSpin(document.getElementById('playerCover'));
+      showCoverSide('next', false);
+      showCoverSide('prev', false);
+      setCoverTrack(0, false);
+      swStamp('done');
+      swEnd();
+    }, 0);
+  }
+  // 封面切换耗时打点：只在一个切歌周期内记几行，方便真机排查卡顿
+  var swAt = 0, swStage = '';
+  function swLog(msg) {
+    try {
+      if (AndroidMusic.logInfo) AndroidMusic.logInfo('Swipe', msg);
+    } catch(e) {}
+  }
+  function swStamp(stage) {
+    var now = (window.performance && performance.now) ? performance.now() : Date.now();
+    if (!swAt) { swAt = now; swStage = stage; swLog('begin ' + stage); return; }
+    swLog(stage + ' +' + Math.round(now - swAt) + 'ms');
+    swStage = stage;
+  }
+  function swEnd() {
+    if (!swAt) return;
+    var now = (window.performance && performance.now) ? performance.now() : Date.now();
+    swLog('end +' + Math.round(now - swAt) + 'ms');
+    swAt = 0; swStage = '';
+  }
+
+  // 开一次新的封面动画：返回本次序号，旧定时器/旧回调按序号作废
+  function startCoverSwitch(dir, ackNow) {
+    var gen = ++coverSeq;
+    swAt = 0; swStage = '';
+    swStamp('start');
+    coverBusy = true;
+    coverAck = !!ackNow;
+    coverAnimDone = false;
     showCoverSide('next', false);
     showCoverSide('prev', false);
+    showCoverSide(dir < 0 ? 'next' : 'prev', true);
     setCoverTrack(0, false);
+    setTimeout(function() {
+      if (gen !== coverSeq) return;
+      setCoverTrack(dir < 0 ? -COVER_GAP : COVER_GAP, true, 220);
+      swStamp('slide');
+    }, 16);
+    setTimeout(function() {
+      if (gen !== coverSeq) return;
+      coverAnimDone = true;
+      swStamp('animDone ack=' + coverAck);
+      if (coverAck) doFinishCoverSwitch();
+    }, 250);
+    // 兜底：若切歌没有回包（如只有一首歌），把封面带回中间
+    setTimeout(function() {
+      if (gen !== coverSeq || !coverBusy) return;
+      swLog('timeout fallback 1200ms');
+      coverBusy = false;
+      coverAck = false;
+      coverAnimDone = false;
+      coverDragCommitted = false;
+      showCoverSide('next', false);
+      showCoverSide('prev', false);
+      setCoverTrack(0, false);
+      updateCoverImages();
+    }, 1200);
+    return gen;
   }
   // 切歌回包：如果封面已经在滑动中（拖动提交或按钮切歌），等动画放完再换图；否则播一次滑入动画
   function playCoverSwitch(direction) {
     var dir = direction < 0 ? -1 : 1;   // -1 下一首
+    swStamp('ack');
     if (coverDragCommitted || coverBusy) {
       coverAck = true;
-      if (!coverDragCommitted) {   // 按钮/拖动切歌：动画已经在播，只等它结束
-        if (coverAnimDone) doFinishCoverSwitch();
-        return;
-      }
       if (coverAnimDone) doFinishCoverSwitch();
       return;
     }
-    showCoverSide('next', false);
-    showCoverSide('prev', false);
-    coverBusy = true;
-    coverAck = true;
-    coverDragCommitted = false;
-    showCoverSide(dir < 0 ? 'next' : 'prev', true);
-    setCoverTrack(0, false);
-    setTimeout(function() {
-      setCoverTrack(dir < 0 ? -COVER_GAP : COVER_GAP, true, 220);
-      setTimeout(function() { coverAnimDone = true; if (coverAck) doFinishCoverSwitch(); }, 230);
-    }, 16);
+    startCoverSwitch(dir, true);
   }
 
   // 详情页歌名：不溢出时居中省略；溢出时左右渐隐 + 单向向左循环滚动（歌单行不滚动）
@@ -1694,7 +1750,7 @@
     setPlayerTitle(title || '未播放');
     document.getElementById('ppArtist').textContent = curUri ? (artistCache[curUri] || '未知歌手') : '本地音乐';
     if (curUri) fillArtist(curUri);
-    document.getElementById('playerCover').className = 'pp-cover' + (playing ? ' playing' : '');
+    document.getElementById('playerCover').className = 'pp-cover' + (playing ? ' playing' : '') + (needsClip(coverFor(curUri)) ? ' clip' : '');
     if (!coverBusy) updateCoverImages();
     document.getElementById('ppPlay').setAttribute('aria-label', playing ? '暂停' : '播放');
     document.getElementById('ppIconPlay').style.display = playing ? 'none' : 'block';
@@ -1720,6 +1776,7 @@
   var coverTrackEl = document.getElementById('coverTrack');
   var coverDragStartX = 0, coverDragStartY = 0, coverDragDx = 0, coverDragDy = 0;
   var coverDragging = false, coverPointerId = null;
+  var coverMovePending = false;
   var coverSamples = [], coverDownTime = 0;
   var COVER_SWIPE_MIN_DISPLACEMENT = 16;
   var COVER_SWIPE_DISTANCE = 220;        // 慢拖切歌距离（px）
@@ -1740,32 +1797,10 @@
   }
   function coverCommit(dir) {
     if (coverBusy) return;
-    coverBusy = true;
-    coverAck = false;
-    coverAnimDone = false;
-    showCoverSide(dir < 0 ? 'next' : 'prev', true);
-    setTimeout(function() {
-      setCoverTrack(dir < 0 ? -COVER_GAP : COVER_GAP, true, 220);
-      setTimeout(function() {
-        coverAnimDone = true;
-        if (coverAck) doFinishCoverSwitch();
-      }, 230);
-    }, 16);
+    var gen = startCoverSwitch(dir, false);
     // 立即发切歌命令，不再等动画；回包若先到就等动画放完再换图
+    swLog('swipe release dir=' + dir + ' gen=' + gen);
     cmd(dir < 0 ? 'next' : 'prev', '');
-    // 兜底：若切歌没有回包（如只有一首歌），把封面带回中间
-    setTimeout(function () {
-      if (coverBusy) {
-        coverBusy = false;
-        coverAck = false;
-        coverAnimDone = false;
-        coverDragCommitted = false;
-        showCoverSide('next', false);
-        showCoverSide('prev', false);
-        setCoverTrack(0, false);
-        updateCoverImages();
-      }
-    }, 1200);
   }
   if (coverTrackEl) {
     coverTrackEl.addEventListener('pointerdown', function(e) {
@@ -1787,10 +1822,18 @@
       coverDragDy = e.clientY - coverDragStartY;
       coverSamples.push({ t: coverNow(), x: e.clientX });
       if (coverSamples.length > 8) coverSamples.shift();
-      // 只有滑过一小段，相邻封面才出现
-      showCoverSide('next', coverDragDx < -COVER_REVEAL);
-      showCoverSide('prev', coverDragDx > COVER_REVEAL);
-      setCoverTrack(coverDragDx, false);
+      // 拖动画面每帧最多更新一次，避免一次滑动里做几十次样式写入
+      if (!coverMovePending) {
+        coverMovePending = true;
+        requestAnimationFrame(function() {
+          coverMovePending = false;
+          if (!coverDragging) return;
+          // 只有滑过一小段，相邻封面才出现
+          showCoverSide('next', coverDragDx < -COVER_REVEAL);
+          showCoverSide('prev', coverDragDx > COVER_REVEAL);
+          setCoverTrack(coverDragDx, false);
+        });
+      }
     });
     var endCoverSwipe = function(e, cancelled) {
       if (!coverDragging) return;
@@ -1835,34 +1878,12 @@
   function switchTrack(which) {
     if (coverBusy || coverDragging) return;
     var dir = which === 'next' ? -1 : 1;
-    coverBusy = true;
-    coverAck = false;
-    coverAnimDone = false;
-    showCoverSide(dir < 0 ? 'next' : 'prev', true);
-    setCoverTrack(0, false);
-    setTimeout(function() {
-      setCoverTrack(dir < 0 ? -COVER_GAP : COVER_GAP, true, 220);
-      setTimeout(function() {
-        coverAnimDone = true;
-        if (coverAck) doFinishCoverSwitch();
-      }, 230);
-    }, 16);
+    startCoverSwitch(dir, false);
     cmd(which, '');
-    setTimeout(function () {
-      if (coverBusy) {
-        coverBusy = false;
-        coverAck = false;
-        coverAnimDone = false;
-        showCoverSide('next', false);
-        showCoverSide('prev', false);
-        setCoverTrack(0, false);
-        updateCoverImages();
-      }
-    }, 1200);
   }
 
   // 预加载默认两张封面，避免切歌时首次解码
-  (function() { var a = new Image(); a.src = 'cover_s.jpg'; var b = new Image(); b.src = 'cover2_s.jpg'; })();
+  (function() { var a = new Image(); a.src = 'cover_c.webp'; var b = new Image(); b.src = 'cover2_c.webp'; })();
 
   function openPlayer() {
     if (!curUri) { toast('还没有播放歌曲'); return; }

@@ -925,6 +925,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void logInfo(String tag, String msg) {
+            AppLog.i(tag == null ? "JS" : tag, msg == null ? "" : msg);
+        }
+
+        @JavascriptInterface
         public void clearLogs() {
             AppLog.clear();
         }
