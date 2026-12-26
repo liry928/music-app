@@ -5,7 +5,7 @@ Android 本地音乐播放器（MVP），纯本地播放，无联网上传。
 ## 功能
 
 - SAF 自选一个音频目录，自动递归扫描 `.m4a/.mp3/.flac/.wav/.ogg/.aac/.opus` 等音频；文件名按数字大小自然排序（`p1 → p2 → p9 → p10 → p22 → p100 → p142`）
-- 后台播放：`MediaPlayer` + 前台服务 + `MediaSession`，通知栏显示歌名与播放/暂停/上一首/下一首，支持耳机与蓝牙媒体键
+- 后台播放：`MediaPlayer` + 前台服务 + `MediaSession`，通知栏显示歌名与播放/暂停/上一首/下一首，支持耳机与蓝牙媒体键；切歌时 `reset/setDataSource` 在独立后台线程执行，不阻塞界面绘制
 - 播放模式：顺序播放、单曲循环、随机播放
 - 歌单：新建 / 改名 / 删除，歌单内可加歌、删歌、批量添加；歌曲用稳定的内部编号存储，文件夹/文件改名或移动后重新扫描会自动认回原歌曲，找不到的歌在歌单里保留、标为失效，可手动「清理失效歌曲」
 - 点歌即播：在「全部歌曲」或任意歌单点一首歌，该列表整体成为播放列表，按当前模式播放
@@ -42,7 +42,7 @@ Android 本地音乐播放器（MVP），纯本地播放，无联网上传。
 - 新功能：升 minor（`1.0 → 1.1`）
 - 优化 / 修 bug：升 patch（`1.0 → 1.0.1`）
 
-版本对照：1.0 = versionCode 1，1.1 = versionCode 2，1.2 = versionCode 3，1.3 = versionCode 4，1.4 = versionCode 5，1.4.1 = versionCode 6，1.4.2 = versionCode 7，1.4.3 = versionCode 8，1.4.4 = versionCode 9，1.4.5 = versionCode 10，1.4.6 = versionCode 11，1.4.7 = versionCode 12，1.4.8 = versionCode 13，1.4.9 = versionCode 14，1.5.0 = versionCode 15，1.5.1 = versionCode 16，1.5.2 = versionCode 17，1.6.0 = versionCode 18。
+版本对照：1.0 = versionCode 1，1.1 = versionCode 2，1.2 = versionCode 3，1.3 = versionCode 4，1.4 = versionCode 5，1.4.1 = versionCode 6，1.4.2 = versionCode 7，1.4.3 = versionCode 8，1.4.4 = versionCode 9，1.4.5 = versionCode 10，1.4.6 = versionCode 11，1.4.7 = versionCode 12，1.4.8 = versionCode 13，1.4.9 = versionCode 14，1.5.0 = versionCode 15，1.5.1 = versionCode 16，1.5.2 = versionCode 17，1.6.0 = versionCode 18，1.6.1 = versionCode 19。
 
 ## 下载
 

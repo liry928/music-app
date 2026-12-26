@@ -20,6 +20,7 @@ import android.media.session.PlaybackState;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -64,6 +65,14 @@ public class PlaybackService extends Service {
     private MediaSession session;
     private AudioManager audioManager;
     private AudioFocusRequest focusRequest;
+    private HandlerThread loadThread;
+    private Handler loadHandler;          // 后台线程：MediaPlayer 的 reset/setDataSource 放在这里，不卡界面
+    private volatile boolean loadBusy = false;     // 正在后台加载（reset/setDataSource + prepareAsync），此时主线程不碰 player
+    private volatile int prepToken = -1;          // 已经调用过 prepareAsync 的那次加载
+    private volatile int loadToken = 0;   // 每次加载的序号，旧任务/旧回调整体失效
+    private volatile boolean loadErrorPending = false;   // 加载期间收到的 onError，等加载流程走完再处理
+    private int pendingErrWhat = 0;
+    private int pendingErrExtra = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable ticker = new Runnable() {
         @Override
@@ -153,6 +162,9 @@ public class PlaybackService extends Service {
         instance = this;
         AppLog.init(this);
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        loadThread = new HandlerThread("player-load");
+        loadThread.start();
+        loadHandler = new Handler(loadThread.getLooper());
         player = new MediaPlayer();
         player.setAudioStreamType(AudioManager.STREAM_MUSIC);
         player.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
@@ -160,6 +172,7 @@ public class PlaybackService extends Service {
             @Override
             public void onPrepared(MediaPlayer mp) {
                 synchronized (PlaybackService.this) {
+                    if (loadBusy || prepToken != loadToken) return;   // 新一次加载还在后台进行，这条是旧的
                     seeking = false;
                     duration = mp.getDuration();
                     pendingPlayAfterSeek = position > 0 && position < duration;
@@ -211,24 +224,15 @@ public class PlaybackService extends Service {
             @Override
             public boolean onError(MediaPlayer mp, int what, int extra) {
                 synchronized (PlaybackService.this) {
-                    AppLog.e("Play", "MediaPlayer onError what=" + what + " extra=" + extra
-                            + " uri=" + curUri + " pos=" + position + " retry=" + errorRetries);
-                    pendingPlayAfterSeek = false;
-                    seeking = false;
-                    boolean retry = errorRetries < 1 && !curUri.isEmpty();
-                    errorRetries++;
-                    boolean wasPlaying = playing;
-                    try { mp.reset(); } catch (Exception ignored) {}
-                    if (retry) {
-                        // 可恢复错误（如 seek 到末尾触发）：按当前位置重载一次，保持原来的播放状态
-                        final int pos = Math.max(0, position);
-                        playing = false;
-                        loadCurrent(wasPlaying, pos);
-                    } else {
-                        playing = false;
-                        emitState("error");
-                        errorRetries = 0;
+                    if (loadBusy) {
+                        // 加载期间 MediaPlayer 报错：先记下，等这次加载流程结束后统一处理
+                        loadErrorPending = true;
+                        pendingErrWhat = what;
+                        pendingErrExtra = extra;
+                        AppLog.i("Play", "onError during load what=" + what + " extra=" + extra + "（稍后统一处理）");
+                        return true;
                     }
+                    handlePlayerError(mp, what, extra);
                 }
                 return true;
             }
@@ -237,6 +241,28 @@ public class PlaybackService extends Service {
         createChannel();
         loadStats();
         handler.post(ticker);
+    }
+
+    // MediaPlayer 报错：可恢复的（如 seek 到末尾）按当前位置重载一次，其余报错结束本次播放
+    private void handlePlayerError(MediaPlayer mp, int what, int extra) {
+        AppLog.e("Play", "MediaPlayer onError what=" + what + " extra=" + extra
+                + " uri=" + curUri + " pos=" + position + " retry=" + errorRetries);
+        pendingPlayAfterSeek = false;
+        seeking = false;
+        boolean retry = errorRetries < 1 && !curUri.isEmpty();
+        errorRetries++;
+        boolean wasPlaying = playing;
+        try { mp.reset(); } catch (Exception ignored) {}
+        if (retry) {
+            // 可恢复错误（如 seek 到末尾触发）：按当前位置重载一次，保持原来的播放状态
+            final int pos = Math.max(0, position);
+            playing = false;
+            loadCurrent(wasPlaying, pos);
+        } else {
+            playing = false;
+            emitState("error");
+            errorRetries = 0;
+        }
     }
 
     private void setupSession() {
@@ -558,10 +584,20 @@ public class PlaybackService extends Service {
     }
 
     private void stopPlayback() {
-        try {
-            if (player.isPlaying()) player.stop();
-            player.reset();
-        } catch (Exception ignored) {}
+        final int token = ++loadToken;   // 让后台/主线程里这次加载的后续动作全部失效
+        loadBusy = true;
+        // reset 也放到加载线程里做，和后台加载串行，避免两个线程同时碰 player
+        loadHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (token != loadToken) return;
+                try {
+                    if (player.isPlaying()) player.stop();
+                    player.reset();
+                } catch (Exception ignored) {}
+                loadBusy = false;
+            }
+        });
         playing = false;
         seeking = false;
         if (statsDirty) saveStats();
@@ -589,27 +625,80 @@ public class PlaybackService extends Service {
         seeking = true;
         position = startPos;
         duration = 0;
-        long loadStart = SystemClock.elapsedRealtime();
-        try {
-            player.reset();
-            long t0 = SystemClock.elapsedRealtime();
-            player.setDataSource(this, Uri.parse(curUri));
-            long t1 = SystemClock.elapsedRealtime();
-            player.prepareAsync();
-            long t2 = SystemClock.elapsedRealtime();
-            AppLog.i("Load", "reset=" + (t0 - loadStart) + "ms setDataSource=" + (t1 - t0)
-                    + "ms prepareAsync=" + (t2 - t1) + "ms uri=" + curUri);
-        } catch (Exception e) {
-            seeking = false;
-            playing = false;
-            AppLog.e("Play", "加载失败 " + curUri + " : " + e, e);
-            emitState("error");
-            return;
-        }
+        final String uriAt = curUri;
+        final int token = ++loadToken;
+        prepToken = -1;
+        loadErrorPending = false;
+        loadBusy = true;
+        final long reqAt = SystemClock.elapsedRealtime();
+        // reset/setDataSource 放在后台线程做，主线程（WebView 绘制）不再被这几十毫秒挡住
+        loadHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (token != loadToken) return;   // 已被更新的一次加载取代
+                long wait = SystemClock.elapsedRealtime() - reqAt;
+                long t0 = SystemClock.elapsedRealtime();
+                try {
+                    player.reset();
+                    long t1 = SystemClock.elapsedRealtime();
+                    player.setDataSource(PlaybackService.this, Uri.parse(uriAt));
+                    final long t2 = SystemClock.elapsedRealtime();
+                    final long resetMs = t1 - t0;
+                    final long setDsMs = t2 - t1;
+                    handler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (token != loadToken) return;
+                            if (loadErrorPending) {   // 加载期间报过错：不再 prepare，直接按错误处理
+                                loadErrorPending = false;
+                                loadBusy = false;
+                                handlePlayerError(player, pendingErrWhat, pendingErrExtra);
+                                return;
+                            }
+                            long p0 = SystemClock.elapsedRealtime();
+                            prepToken = token;
+                            try {
+                                player.prepareAsync();
+                            } catch (Exception e) {
+                                loadBusy = false;
+                                loadFailed(uriAt, e);
+                                return;
+                            }
+                            loadBusy = false;
+                            if (loadErrorPending) {
+                                loadErrorPending = false;
+                                handlePlayerError(player, pendingErrWhat, pendingErrExtra);
+                            }
+                            AppLog.i("Load", "reset=" + resetMs + "ms setDataSource=" + setDsMs
+                                    + "ms prepareAsync=" + (SystemClock.elapsedRealtime() - p0)
+                                    + "ms wait=" + wait + "ms bgDone->main=" + (p0 - t2)
+                                    + "ms uri=" + uriAt);
+                        }
+                    });
+                } catch (Exception e) {
+                    handler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (token != loadToken) return;
+                            loadBusy = false;
+                            loadFailed(uriAt, e);
+                        }
+                    });
+                }
+            }
+        });
         emitState("track");
         long n0 = SystemClock.elapsedRealtime();
         updateNotification();
         AppLog.i("Load", "emitState+notify=" + (SystemClock.elapsedRealtime() - n0) + "ms");
+    }
+
+    // 加载失败（后台线程 try 的 catch 或 prepareAsync 抛异常）：回到主线程统一报错
+    private void loadFailed(String uri, Exception e) {
+        seeking = false;
+        playing = false;
+        AppLog.e("Play", "加载失败 " + uri + " : " + e, e);
+        emitState("error");
     }
 
     private void setPlaying(boolean want) {
@@ -639,7 +728,7 @@ public class PlaybackService extends Service {
             }
         } else {
             try {
-                if (player.isPlaying()) {
+                if (!loadBusy && player.isPlaying()) {
                     position = player.getCurrentPosition();
                     player.pause();
                 }
@@ -657,7 +746,7 @@ public class PlaybackService extends Service {
     // 临时失去焦点时只暂停，不释放焦点请求；这样对方释放后系统才会回调 GAIN
     private void pauseByFocus() {
         try {
-            if (player.isPlaying()) {
+            if (!loadBusy && player.isPlaying()) {
                 position = player.getCurrentPosition();
                 player.pause();
             }
@@ -670,13 +759,17 @@ public class PlaybackService extends Service {
     }
 
     private void duckByFocus() {
-        try { player.setVolume(0.3f, 0.3f); ducked = true; } catch (Exception ignored) {}
+        ducked = true;
+        if (loadBusy) return;   // 后台线程正在 reset/setDataSource，主线程先不碰 player
+        try { player.setVolume(0.3f, 0.3f); } catch (Exception ignored) {}
     }
 
     private void resumeFromFocus() {
         if (ducked) {
-            try { player.setVolume(1f, 1f); } catch (Exception ignored) {}
-            ducked = false;
+            if (!loadBusy) {
+                try { player.setVolume(1f, 1f); } catch (Exception ignored) {}
+                ducked = false;
+            }
         }
         if (pauseByFocusLoss) {
             pauseByFocusLoss = false;
@@ -875,7 +968,7 @@ public class PlaybackService extends Service {
 
     private int getCurrentPosition() {
         if (curUri.isEmpty()) return 0;
-        if (seeking) return position;
+        if (seeking || loadBusy) return position;   // 后台线程正在 reset/setDataSource，不在主线程碰 player
         try {
             position = player.getCurrentPosition();
         } catch (Exception ignored) {}
@@ -982,7 +1075,7 @@ public class PlaybackService extends Service {
     // 每 500ms tick 时累加实际播放时长；累计达到该曲时长 40% 才记一次播放
     private void accumulatePlayTime() {
         try {
-            if (player == null || !player.isPlaying() || curUri.isEmpty() || duration <= 0) {
+            if (player == null || loadBusy || !player.isPlaying() || curUri.isEmpty() || duration <= 0) {
                 lastTickAt = 0;
                 return;
             }
@@ -1122,17 +1215,26 @@ public class PlaybackService extends Service {
     @Override
     public void onDestroy() {
         handler.removeCallbacks(ticker);
+        loadToken++;   // 让尚未执行/已排队的加载动作全部失效
         artToken++;
         try { metaExecutor.shutdownNow(); } catch (Exception ignored) {}
         saveState();
         saveStats();
         instance = null;
-        try {
-            if (player != null) {
-                if (player.isPlaying()) player.stop();
-                player.release();
-            }
-        } catch (Exception ignored) {}
+        final MediaPlayer mp = player;
+        if (mp != null && loadHandler != null) {
+            // release 也排在加载线程的最后，避免与还在进行的 reset/setDataSource 撞车
+            loadHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (mp.isPlaying()) mp.stop();
+                        mp.release();
+                    } catch (Exception ignored) {}
+                }
+            });
+        }
+        if (loadThread != null) loadThread.quitSafely();
         if (session != null) {
             session.setActive(false);
             session.release();
