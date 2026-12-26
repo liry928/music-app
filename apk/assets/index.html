@@ -85,6 +85,12 @@
   .row .info { flex: 1; min-width: 0; }
   .row .name { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row.cur .name { color: #3a6df0; font-weight: 600; }
+  .row.gone { opacity: .55; }
+  .row.gone .name { color: #8e8e93; }
+  .row .sub .tag { background: #f2f2f7; color: #8e8e93; border-radius: 4px; padding: 0 4px; font-size: 11px; }
+  .missing-tip { margin: 0 14px 14px; padding: 10px 12px; font-size: 12px; color: #8e8e93; background: #fff;
+                 border-radius: 14px; line-height: 1.6; }
+  .missing-tip a { color: #3a6df0; text-decoration: none; margin-left: 4px; }
   .row .sub { font-size: 12px; color: #8e8e93; margin-top: 2px; display: flex; gap: 6px; align-items: center; }
   .row .more { border: none; background: none; color: #8e8e93; font-size: 20px; width: 32px; height: 32px;
                border-radius: 9px; cursor: pointer; flex-shrink: 0; }
@@ -619,8 +625,11 @@
   var MODE_NAMES = { sequence: '顺序播放', single: '单曲循环', shuffle: '随机播放' };
   var MODE_ORDER = ['sequence', 'single', 'shuffle'];
 
-  var allSongs = [];        // [{uri,name,size}]
-  var playlists = [];        // [{id,name,uris:[]}]
+  var allSongs = [];        // 当前存在的歌曲 [{sid,uri,name,size}]
+  var missingSongs = [];    // 已失效歌曲 [{sid,uri,name,size,missing:1}]
+  var songsBySid = {};      // sid -> song
+  var songsByOldUri = {};   // 旧 uri（含改名前的 prevUri）-> sid
+  var playlists = [];        // [{id,name,sids:[]}]
   var openPlId = null;
   var page = 'home';         // home | all | pl
   var dirNameText = '';
@@ -687,9 +696,19 @@
     for (var i = 0; i < allSongs.length; i++) if (allSongs[i].uri === uri) return allSongs[i];
     return null;
   }
+  function songBySid(sid) {
+    return sid ? (songsBySid[sid] || null) : null;
+  }
+  // 歌单元素是 sid；sid 已失效时用记录里的名字显示
+  function sidSongName(sid) {
+    var s = songsBySid[sid];
+    return s ? s.name : '';
+  }
   function songName(uri) {
     var s = songByUri(uri);
     if (s) return s.name;
+    var sid = songsByOldUri[uri];
+    if (sid && songsBySid[sid]) return songsBySid[sid].name;
     for (var i = 0; i < base.length; i++) if (base[i] === uri) return baseTitles[i] || fallbackName(uri);
     for (var j = 0; j < upNext.length; j++) if (upNext[j] === uri) return upNextTitles[j] || fallbackName(uri);
     return fallbackName(uri);
@@ -702,12 +721,62 @@
     for (var i = 0; i < playlists.length; i++) if (playlists[i].id === id) return playlists[i];
     return null;
   }
+  // 当前 uri 对应的 sid（改名前的旧 uri 也能查到）
+  var sidCache = {};
+  function sidOfUri(uri) {
+    if (!uri) return '';
+    if (songsByOldUri[uri]) return songsByOldUri[uri];
+    if (Object.prototype.hasOwnProperty.call(sidCache, uri)) return sidCache[uri];
+    var sid = '';
+    try { if (AndroidMusic.getSongSid) sid = AndroidMusic.getSongSid(uri) || ''; } catch(e) {}
+    sidCache[uri] = sid;
+    return sid;
+  }
+  function sidUri(sid) {
+    var s = songsBySid[sid];
+    return (s && !s.missing) ? s.uri : '';
+  }
+  // old:<uri> 占位在歌曲库里找不到时的显示名
+  function oldUriName(sid) {
+    if (sid && sid.indexOf('old:') === 0) return fallbackName(sid.slice(4));
+    return '未知歌曲';
+  }
+  function sidName(sid) {
+    var s = songsBySid[sid];
+    if (s) return s.name;
+    return oldUriName(sid);
+  }
+  function sidIsMissing(sid) {
+    var s = songsBySid[sid];
+    return !s || !!s.missing;
+  }
+  function sidIndexOf(list, sid) {
+    for (var i = 0; i < list.length; i++) if (list[i].sid === sid) return i;
+    return -1;
+  }
+  // 任意标识（sid / 旧 uri）→ 规范化成 sid；歌库里没有的 uri 用 old: 占位
+  function toSid(x) {
+    if (!x) return '';
+    if (songsBySid[x]) return x;
+    if (x.indexOf('old:') === 0) return x;
+    if (songsByOldUri[x]) return songsByOldUri[x];
+    var s = songByUri(x);
+    if (s) return s.sid;
+    return x;
+  }
+  // sid → 可播放的 uri（不存在或失效返回空串）
+  function sidUri(sid) {
+    var s = songsBySid[sid];
+    if (s && !s.missing) return s.uri;
+    if (sid && sid.indexOf('old:') === 0) return sid.slice(4);
+    return '';
+  }
 
   function saveUi() {
     try {
       AndroidMusic.saveState(JSON.stringify({
-        allSongs: allSongs, playlists: playlists, mode: mode, queueSource: queueSource,
-        lastDir: dirNameText
+        allSongs: allSongs, missingSongs: missingSongs, playlists: playlists, mode: mode,
+        queueSource: queueSource, lastDir: dirNameText
       }));
     } catch(e) {}
   }
@@ -721,9 +790,14 @@
 
   function refreshDir(silent) {
     try {
-      var arr = parseArr(AndroidMusic.scanDir());
-      allSongs = arr;
-      var removed = prunePlaylists();
+      var res = null;
+      try { res = JSON.parse(AndroidMusic.scanDir() || '{}'); } catch(e) { res = null; }
+      if (!res || !(res.songs instanceof Array)) { if (!silent) toast('读取目录失败'); return; }
+      allSongs = res.songs;
+      missingSongs = res.missing instanceof Array ? res.missing : [];
+      rebuildSongMaps();
+      // 旧版歌单存的是 uri：迁移成 sid；新歌单直接按 sid 保留，失效不删
+      migratePlaylists();
       renderHome();
       if (page !== 'home') {
         if (playerOpen) listDirty = true;
@@ -731,8 +805,34 @@
       }
       updatePlayer();
       saveUi();
-      if (!silent) toast('找到 ' + allSongs.length + ' 首音频' + (removed ? '，已移除 ' + removed + ' 首失效歌曲' : ''));
+      if (!silent) {
+        var extra = '';
+        if (missingSongs.length) extra = '，另有 ' + missingSongs.length + ' 首失效';
+        toast('找到 ' + allSongs.length + ' 首音频' + extra + (res.complete === false ? '（扫描不完整）' : ''));
+      }
     } catch(e) { if (!silent) toast('读取目录失败'); }
+  }
+
+  function rebuildSongMaps() {
+    songsBySid = {};
+    songsByOldUri = {};
+    sidCache = {};
+    var i, s;
+    for (i = 0; i < allSongs.length; i++) {
+      s = allSongs[i];
+      if (!s.sid) s.sid = 'u' + i;
+      songsBySid[s.sid] = s;
+      if (s.uri) songsByOldUri[s.uri] = s.sid;
+      if (s.prevUri) songsByOldUri[s.prevUri] = s.sid;
+    }
+    for (i = 0; i < missingSongs.length; i++) {
+      s = missingSongs[i];
+      if (!s.sid) s.sid = 'm' + i;
+      s.missing = true;
+      songsBySid[s.sid] = s;
+      if (s.uri) songsByOldUri[s.uri] = s.sid;
+      if (s.prevUri) songsByOldUri[s.prevUri] = s.sid;
+    }
   }
 
   window.__onDirChosen = function(name) {
@@ -742,14 +842,68 @@
     refreshDir(false);
   };
 
-  function prunePlaylists() {
-    var total = 0;
+  // 旧歌单（uris）→ sid；按当前扫描结果解析，解析不到的先记为 old:<uri> 等下次扫描认回
+  function migratePlaylists() {
+    var changed = false;
     for (var i = 0; i < playlists.length; i++) {
-      var before = playlists[i].uris.length;
-      playlists[i].uris = playlists[i].uris.filter(function(u){ return !!songByUri(u); });
-      total += before - playlists[i].uris.length;
+      var p = playlists[i];
+      if (!p.sids) { p.sids = []; changed = true; }
+      // 之前留下的 old: 占位，如果这次的扫描结果能认出来就换成真实 sid
+      for (var k = 0; k < p.sids.length; k++) {
+        var v = p.sids[k];
+        if (v && v.indexOf('old:') === 0) {
+          var real = songsByOldUri[v.slice(4)];
+          if (real) { p.sids[k] = real; changed = true; }
+        }
+      }
+      if (p.uris && p.uris.length) {
+        for (var u = 0; u < p.uris.length; u++) {
+          var uri = p.uris[u];
+          var sid = songsByOldUri[uri] || sidOfUri(uri) || ('old:' + uri);
+          if (p.sids.indexOf(sid) < 0) p.sids.push(sid);
+        }
+        delete p.uris;
+        changed = true;
+      }
     }
-    return total;
+    return changed;
+  }
+  // 只保证歌单有 sids 数组，不提前解析（等拿到歌曲库的 sid 后再迁移）
+  function ensurePlaylistSids() {
+    for (var i = 0; i < playlists.length; i++) {
+      if (!playlists[i].sids) playlists[i].sids = [];
+    }
+  }
+  function missingCount() {
+    var n = 0;
+    for (var i = 0; i < playlists.length; i++) {
+      var p = playlists[i];
+      for (var k = 0; k < p.sids.length; k++) {
+        var s = songsBySid[p.sids[k]];
+        if (!s || s.missing) n++;
+      }
+    }
+    return n;
+  }
+
+  function purgeMissing() {
+    var n = missingCount();
+    if (!n) { toast('没有失效歌曲'); return; }
+    openModal('清理失效歌曲', '<p>将从歌单中移除 ' + n + ' 首找不到文件的歌曲。<br>音频文件本身不会被删除。</p>',
+      '清理', function(){
+        for (var i = 0; i < playlists.length; i++) {
+          var p = playlists[i];
+          p.sids = p.sids.filter(function(sid){
+            var s = songsBySid[sid];
+            return s && !s.missing;
+          });
+        }
+        if (AndroidMusic.purgeMissingSongs) AndroidMusic.purgeMissingSongs();
+        missingSongs = [];
+        rebuildSongMaps();
+        renderHome(); renderListPage(); saveUi();
+        toast('已清理 ' + n + ' 首失效歌曲');
+      }, 'm-danger');
   }
 
   // ==================== 服务状态 ====================
@@ -778,10 +932,14 @@
         if (ppQueueOpen) renderQueueSheet();
         // 歌曲变了且详情页开着：播放封面切换动画
         if (playerOpen && curUri && curUri !== lastShownUri) {
-          var dir = pendingCoverDir;
-          if (!dir) dir = (baseIndex >= 0 && prevBaseIndex >= 0 && baseIndex < prevBaseIndex) ? 1 : -1;
-          pendingCoverDir = 0;
-          playCoverSwitch(dir);
+          if (!(lastShownUri && sidOfUri(lastShownUri) && sidOfUri(lastShownUri) === sidOfUri(curUri))) {
+            var dir = pendingCoverDir;
+            if (!dir) dir = (baseIndex >= 0 && prevBaseIndex >= 0 && baseIndex < prevBaseIndex) ? 1 : -1;
+            pendingCoverDir = 0;
+            playCoverSwitch(dir);
+          } else {
+            pendingCoverDir = 0;   // 只是同一首歌的地址变了（改名），不放切换动画
+          }
         }
         if (playerOpen && curUri) lastShownUri = curUri;
         prevBaseIndex = baseIndex;
@@ -838,14 +996,14 @@
     var fav = playlistById(FAV_ID);
     html += '<div class="pl" onclick="openPlaylist(\'' + FAV_ID + '\')">' +
       '<div class="cover fav">' + ic('heart') + '</div>' +
-      '<div class="info"><div class="name">喜欢</div><div class="sub">' + (fav ? fav.uris.length : 0) + ' 首</div></div>' +
+      '<div class="info"><div class="name">喜欢</div><div class="sub">' + (fav ? fav.sids.length : 0) + ' 首</div></div>' +
       '<div class="arrow">›</div></div>';
     for (var i = 0; i < playlists.length; i++) {
       var p = playlists[i];
       if (p.id === FAV_ID) continue;
       html += '<div class="pl" onclick="openPlaylist(\'' + jsq(p.id) + '\')">' +
         '<div class="cover c' + (i % 3 + 1) + '">' + ic('music') + '</div>' +
-        '<div class="info"><div class="name">' + esc(p.name) + '</div><div class="sub">' + p.uris.length + ' 首</div></div>' +
+        '<div class="info"><div class="name">' + esc(p.name) + '</div><div class="sub">' + p.sids.length + ' 首</div></div>' +
         '<div class="arrow">›</div></div>';
     }
     document.getElementById('plCard').innerHTML = html;
@@ -857,25 +1015,29 @@
   }
 
   // ==================== 列表 ====================
-  function songRow(uri, opts) {
-    var name = opts.title || songName(uri);
-    var s = songByUri(uri);
-    var sub = opts.sub != null ? opts.sub : (s ? sizeText(s.size) : '');
-    var isCur = uri === curUri;
+  // 列表一律用 sid 标识歌曲；sid 对应的文件失效时显示为不可播放
+  function songRow(sid, opts) {
+    var s = songsBySid[sid];
+    var missing = !s || !!s.missing;
+    var uri = missing ? '' : s.uri;
+    var name = opts.title || sidName(sid);
+    var sub = opts.sub != null ? opts.sub : (missing ? '文件已失效' : (s ? sizeText(s.size) : ''));
+    var isCur = !missing && uri === curUri;
     var lead;
     if (batchOn) {
-      var on = !!batchSel[uri];
+      var on = !!batchSel[sid];
       lead = '<div class="check' + (on ? ' on' : '') + '">' + (on ? '✓' : '') + '</div>';
     } else {
       lead = '<div class="idx">' + (isCur ? '▶' : opts.num) + '</div>';
     }
     var tag = opts.tag ? '<span class="tag">' + esc(opts.tag) + '</span>' : '';
-    var onTap = batchOn ? "toggleSel('" + jsq(uri) + "')" : opts.onPlay;
+    var tagHtml = missing && !opts.tag ? '<span class="tag">失效</span>' : tag;
+    var onTap = batchOn ? "toggleSel('" + jsq(sid) + "')" : opts.onPlay;
     var more = batchOn ? '' : '<button class="more" onclick="event.stopPropagation();' + opts.menu + '">⋯</button>';
-    return '<div class="row' + (isCur ? ' cur' : '') + '" onclick="' + onTap + '">' +
+    return '<div class="row' + (isCur ? ' cur' : '') + (missing ? ' gone' : '') + '" onclick="' + onTap + '">' +
       lead +
       '<div class="info"><div class="name">' + esc(name) + '</div>' +
-      '<div class="sub">' + tag + (sub ? '<span>' + esc(sub) + '</span>' : '') + '</div></div>' +
+      '<div class="sub">' + tagHtml + (sub ? '<span>' + esc(sub) + '</span>' : '') + '</div></div>' +
       more + '</div>';
   }
 
@@ -895,9 +1057,9 @@
       } else {
         html = '<div class="list">';
         for (var i = 0; i < allSongs.length; i++) {
-          html += songRow(allSongs[i].uri, {
+          html += songRow(allSongs[i].sid, {
             num: i + 1,
-            onPlay: "playFromAll('" + jsq(allSongs[i].uri) + "')",
+            onPlay: "playFromAll('" + jsq(allSongs[i].sid) + "')",
             menu: "openSongMenu('all'," + i + ")"
           });
         }
@@ -914,18 +1076,24 @@
         actEl.innerHTML = '<button class="pill2" onclick="startBatch(\'pl\')">批量操作</button>' +
           '<button class="pill2" onclick="openPlaylistMenu()">⋯</button>';
       }
-      if (!p.uris.length) {
+      if (!p.sids.length) {
         body.innerHTML = '<div class="empty">这个歌单还是空的<br>点右上「批量操作」选歌，或从歌单菜单里批量添加</div>';
       } else {
         html = '<div class="list">';
-        for (var k = 0; k < p.uris.length; k++) {
-          html += songRow(p.uris[k], {
+        var gone = 0;
+        for (var k = 0; k < p.sids.length; k++) {
+          if (sidIsMissing(p.sids[k])) gone++;
+          html += songRow(p.sids[k], {
             num: k + 1,
-            onPlay: "playFromPlaylist('" + jsq(p.id) + "','" + jsq(p.uris[k]) + "')",
+            onPlay: "playFromPlaylist('" + jsq(p.id) + "','" + jsq(p.sids[k]) + "')",
             menu: "openSongMenu('pl'," + k + ")"
           });
         }
         html += '</div>';
+        if (gone) {
+          html += '<div class="missing-tip">有 ' + gone + ' 首歌曲的文件找不到（改名或移走后会自动找回），' +
+            '<a onclick="purgeMissing()">清理失效歌曲</a></div>';
+        }
         body.innerHTML = html;
       }
     } else if (page === 'queue') {
@@ -946,17 +1114,29 @@
     saveUi();
   }
 
-  function playFromAll(uri) {
+  function playFromAll(sid) {
     var uris = allSongs.map(function(x){ return x.uri; });
     var titles = allSongs.map(function(x){ return x.name; });
-    setQueueAndPlay(uris, titles, Math.max(0, uris.indexOf(uri)), '全部歌曲');
+    var idx = 0;
+    for (var i = 0; i < allSongs.length; i++) if (allSongs[i].sid === sid) { idx = i; break; }
+    setQueueAndPlay(uris, titles, idx, '全部歌曲');
   }
 
-  function playFromPlaylist(plId, uri) {
+  // 歌单播放：只把还在的歌曲放进队列；点到失效歌曲给个提示
+  function playFromPlaylist(plId, sid) {
     var p = playlistById(plId);
-    if (!p || !p.uris.length) return;
-    var titles = p.uris.map(songName);
-    setQueueAndPlay(p.uris.slice(), titles, Math.max(0, p.uris.indexOf(uri)), p.name);
+    if (!p) return;
+    if (sidIsMissing(sid)) { toast('这首歌的文件已失效，已跳过'); return; }
+    var uris = [], titles = [], start = 0;
+    for (var i = 0; i < p.sids.length; i++) {
+      var s = songsBySid[p.sids[i]];
+      if (!s || s.missing) continue;
+      if (p.sids[i] === sid) start = uris.length;
+      uris.push(s.uri);
+      titles.push(s.name);
+    }
+    if (!uris.length) { toast('这个歌单里的歌曲都已失效'); return; }
+    setQueueAndPlay(uris, titles, start, p.name);
   }
 
   function playNextItems(uris, titles, label) {
@@ -966,9 +1146,10 @@
     toast('已设为下一首播放' + (label ? '：' + label : ''));
   }
 
-  function insertOne(uri) {
-    var s = songByUri(uri);
-    playNextItems([uri], [s ? s.name : fallbackName(uri)], s ? s.name : '');
+  function insertOne(sid) {
+    var s = songsBySid[sid];
+    if (!s || s.missing) { toast('这首歌的文件已失效'); return; }
+    playNextItems([s.uri], [s.name], s.name);
   }
 
   // ==================== 歌单 ====================
@@ -1016,12 +1197,12 @@
       }, 'm-danger');
   }
 
-  function addToPlaylist(plId, uris) {
+  function addToPlaylist(plId, sids) {
     var p = playlistById(plId);
     if (!p) return 0;
     var n = 0;
-    for (var i = 0; i < uris.length; i++) {
-      if (p.uris.indexOf(uris[i]) < 0) { p.uris.push(uris[i]); n++; }
+    for (var i = 0; i < sids.length; i++) {
+      if (p.sids.indexOf(sids[i]) < 0) { p.sids.push(sids[i]); n++; }
     }
     renderHome(); saveUi();
     return n;
@@ -1030,9 +1211,9 @@
   // ==================== 批量操作（针对当前所在歌单：全部歌曲 / 喜欢 / 自建歌单） ====================
   // batchWhere: 'all' = 全部歌曲；'pl' = 当前歌单
   function currentBatchList() {
-    if (batchWhere === 'all') return allSongs.map(function(x){ return x.uri; });
+    if (batchWhere === 'all') return allSongs.map(function(x){ return x.sid; });
     var p = playlistById(openPlId);
-    return p ? p.uris : [];
+    return p ? p.sids : [];
   }
   function startBatch(where) {
     batchOn = true; batchWhere = where; batchSel = {};
@@ -1053,8 +1234,8 @@
     renderListPage();
   }
 
-  function toggleSel(uri) {
-    if (batchSel[uri]) delete batchSel[uri]; else batchSel[uri] = true;
+  function toggleSel(sid) {
+    if (batchSel[sid]) delete batchSel[sid]; else batchSel[sid] = true;
     renderListPage();
     updateBatchCnt();
   }
@@ -1077,14 +1258,14 @@
       if (batchWhere === 'pl' && playlists[i].id === openPlId) continue;  // 不往当前歌单里添加
       html += '<div class="m-item" data-id="' + playlists[i].id + '" onclick="pickItem(this)">' +
         esc(playlists[i].name) + '<span style="margin-left:auto;color:#8e8e93;font-size:13px;">' +
-        playlists[i].uris.length + ' 首</span></div>';
+        playlists[i].sids.length + ' 首</span></div>';
     }
     return html;
   }
   // 批量添加：把已选歌曲加进别的歌单（当前所在歌单不出现）
   function batchAddTo() {
-    var uris = Object.keys(batchSel);
-    if (!uris.length) return;
+    var sids = Object.keys(batchSel);
+    if (!sids.length) return;
     var pickable = 0;
     for (var i = 0; i < playlists.length; i++) {
       if (batchWhere === 'pl' && playlists[i].id === openPlId) continue;
@@ -1096,26 +1277,26 @@
       if (!sel) { toast('请选择一个歌单'); return false; }
       var plId = sel.getAttribute('data-id');
       var p2 = playlistById(plId);
-      var n2 = addToPlaylist(plId, uris);
+      var n2 = addToPlaylist(plId, sids);
       cancelBatch();
-      toast('已加入 ' + n2 + ' 首到「' + p2.name + '」' + (n2 < uris.length ? '，跳过 ' + (uris.length - n2) + ' 首重复' : ''));
+      toast('已加入 ' + n2 + ' 首到「' + p2.name + '」' + (n2 < sids.length ? '，跳过 ' + (sids.length - n2) + ' 首重复' : ''));
     });
   }
   // 批量删除：从当前歌单移除已选歌曲（喜欢歌单即取消喜欢）
   function batchDelete() {
-    var uris = Object.keys(batchSel);
-    if (!uris.length) return;
+    var ids = Object.keys(batchSel);
+    if (!ids.length) return;
     if (batchWhere === 'all') { toast('全部歌曲不能删除歌曲'); return; }
     var p = playlistById(openPlId);
     if (!p) return;
-    var count = uris.length;
+    var count = ids.length;
     var sure = p.id === FAV_ID
       ? '确定把这 ' + count + ' 首从「喜欢」中移除吗？'
       : '确定从「' + esc(p.name) + '」移除这 ' + count + ' 首歌吗？<br>音频文件不会被删除。';
     openModal('批量删除', '<p>' + sure + '</p>', '删除', function(){
-      var before = p.uris.length;
-      p.uris = p.uris.filter(function(u){ return uris.indexOf(u) < 0; });
-      var removed = before - p.uris.length;
+      var before = p.sids.length;
+      p.sids = p.sids.filter(function(u){ return ids.indexOf(u) < 0; });
+      var removed = before - p.sids.length;
       cancelBatch();
       renderHome(); saveUi(); updatePlayer();
       if (ppQueueOpen) renderQueueSheet();
@@ -1128,14 +1309,14 @@
     for (var i = 0; i < items.length; i++) items[i].className = 'm-item';
     el.className = 'm-item on';
   }
-  function pickPlaylistForUri(uri) {
+  function pickPlaylistForUri(sid) {
     if (!playlists.length) { promptNewPlaylist(); return; }
     openModal('添加到哪个歌单', playlistPickerHtml(), '添加', function(){
       var sel = document.querySelector('#gBody .m-item.on');
       if (!sel) { toast('请选择一个歌单'); return false; }
       var plId = sel.getAttribute('data-id');
       var p = playlistById(plId);
-      var n = addToPlaylist(plId, [uri]);
+      var n = addToPlaylist(plId, [sid]);
       toast(n ? '已添加到「' + p.name + '」' : '已在「' + p.name + '」中');
     });
   }
@@ -1170,24 +1351,30 @@
   }
 
   function openSongMenu(kind, idx) {
-    var uri;
-    if (kind === 'all') uri = allSongs[idx] && allSongs[idx].uri;
-    else if (kind === 'pl') { var p = playlistById(openPlId); if (!p) return; uri = p.uris[idx]; }
+    // kind: all / pl 用 sid；queueBase / queueUp 队列里是 uri（旧队列）
+    var sid = '', uri = '';
+    if (kind === 'all') { sid = allSongs[idx] && allSongs[idx].sid; uri = sidUri(sid); }
+    else if (kind === 'pl') { var p = playlistById(openPlId); if (!p) return; sid = p.sids[idx]; uri = sidUri(sid); }
     else if (kind === 'queueBase') uri = base[idx];
     else if (kind === 'queueUp') uri = upNext[idx];
-    if (!uri) return;
-    menuCtx = { kind: kind, idx: idx, uri: uri };
-    var s = songByUri(uri);
-    var sub = s ? '本地音乐 · ' + sizeText(s.size) : '本地音乐';
-    var rows = [
-      { icon: 'next', label: '下一首播放', act: "doMenu('next')" },
-      { icon: 'listplus', label: '添加到歌单…', act: "doMenu('addPl')" }
-    ];
+    if (kind === 'queueBase' || kind === 'queueUp') {
+      if (!uri) return;
+      sid = sidOfUri(uri) || ('old:' + uri);
+    } else if (!sid) return;
+    var missing = kind === 'queueBase' || kind === 'queueUp' ? false : sidIsMissing(sid);
+    menuCtx = { kind: kind, idx: idx, uri: uri, sid: sid };
+    var s = songsBySid[sid];
+    var sub = missing ? '文件已失效' : (s ? '本地音乐 · ' + sizeText(s.size) : '本地音乐');
+    var rows = [];
+    if (!missing) {
+      rows.push({ icon: 'next', label: '下一首播放', act: "doMenu('next')" });
+      rows.push({ icon: 'listplus', label: '添加到歌单…', act: "doMenu('addPl')" });
+    }
     if (kind === 'pl') rows.push({ icon: 'trash', label: '从歌单移除', act: "doMenu('plRemove')" });
     if (kind === 'queueBase') rows.push({ icon: 'trash', label: '从播放列表移除', act: "doMenu('queueBaseRemove')" });
     if (kind === 'queueUp') rows.push({ icon: 'trash', label: '取消下一首播放', act: "doMenu('queueUpRemove')" });
     if (kind === 'all' || kind === 'pl') rows.push({ icon: 'batch', label: '批量操作', act: "doMenu('batch')" });
-    openSheet('<div class="cv">' + ic('music') + '</div><div class="hinfo"><div class="nm">' + esc(songName(uri)) +
+    openSheet('<div class="cv">' + ic('music') + '</div><div class="hinfo"><div class="nm">' + esc(sidName(sid)) +
       '</div><div class="sb">' + esc(sub) + '</div></div>', rows);
   }
 
@@ -1204,18 +1391,18 @@
       rows.push({ icon: 'trash', label: '删除歌单', act: "doMenu('delete')" });
     }
     openSheet('<div class="cv">' + ic('music') + '</div><div class="hinfo"><div class="nm">' + esc(p.name) +
-      '</div><div class="sb">' + p.uris.length + ' 首</div></div>', rows);
+      '</div><div class="sb">' + p.sids.length + ' 首</div></div>', rows);
   }
 
   function doMenu(action) {
     var c = menuCtx || {};
     closeSheet();
-    if (action === 'next') insertOne(c.uri);
-    else if (action === 'addPl') pickPlaylistForUri(c.uri);
+    if (action === 'next') insertOne(c.sid);
+    else if (action === 'addPl') pickPlaylistForUri(c.sid);
     else if (action === 'plRemove') {
       var p = playlistById(openPlId);
       if (!p) return;
-      p.uris.splice(Number(c.idx), 1);
+      p.sids.splice(Number(c.idx), 1);
       renderHome(); renderListPage(); saveUi();
       toast('已从歌单移除');
     }
@@ -1227,7 +1414,11 @@
     }
     else if (action === 'playAll') {
       var pl = playlistById(c.id);
-      if (pl && pl.uris.length) playFromPlaylist(pl.id, pl.uris[0]);
+      if (!pl) return;
+      for (var i = 0; i < pl.sids.length; i++) {
+        if (!sidIsMissing(pl.sids[i])) { playFromPlaylist(pl.id, pl.sids[i]); return; }
+      }
+      toast('这个歌单里的歌曲都已失效');
     }
     else if (action === 'rename') renamePlaylist();
     else if (action === 'delete') deletePlaylist();
@@ -1427,28 +1618,39 @@
   // ==================== 详情页 ====================
   function ensureFav() {
     for (var i = 0; i < playlists.length; i++) {
-      if (playlists[i].id === FAV_ID) { playlists[i].name = '喜欢'; return playlists[i]; }
+      if (playlists[i].id === FAV_ID) {
+        playlists[i].name = '喜欢';
+        if (!playlists[i].sids) playlists[i].sids = [];
+        return playlists[i];
+      }
     }
     for (var j = 0; j < playlists.length; j++) {
-      if (playlists[j].name === '喜欢') { playlists[j].id = FAV_ID; return playlists[j]; }
+      if (playlists[j].name === '喜欢') {
+        playlists[j].id = FAV_ID;
+        if (!playlists[j].sids) playlists[j].sids = [];
+        return playlists[j];
+      }
     }
-    var fav = { id: FAV_ID, name: '喜欢', uris: [] };
+    var fav = { id: FAV_ID, name: '喜欢', sids: [] };
     playlists.unshift(fav);
     return fav;
   }
   function isLiked(uri) {
     var f = playlistById(FAV_ID);
-    return !!(f && uri && f.uris.indexOf(uri) >= 0);
+    var sid = sidOfUri(uri);
+    return !!(f && sid && f.sids.indexOf(sid) >= 0);
   }
   function toggleLike() {
     if (!curUri) return;
+    var sid = sidOfUri(curUri);
+    if (!sid) { toast('无法识别这首歌'); return; }
     var f = ensureFav();
-    var at = f.uris.indexOf(curUri);
+    var at = f.sids.indexOf(sid);
     if (at >= 0) {
-      f.uris.splice(at, 1);
+      f.sids.splice(at, 1);
       toast('已取消喜欢');
     } else {
-      f.uris.push(curUri);
+      f.sids.push(sid);
       toast('已添加到喜欢');
     }
     renderHome(); saveUi(); updatePlayer();
@@ -1523,6 +1725,37 @@
   var coverReboundTimer = 0;
   // 歌手封面表：artist -> { c1, c2 }；值为 data URI 或 assets 内文件名
   var artistCovers = { 'warma': { c1: 'cover_c.webp', c2: 'cover2_c.webp' } };
+  // 歌曲自带封面：sid:size -> data URI（空串表示确认没有）；优先级高于歌手封面与默认封面
+  var embeddedCovers = {};
+  var embeddedPending = {};
+
+  function embeddedKey(uri) {
+    var sid = sidOfUri(uri);
+    if (!sid) return '';
+    var s = songsBySid[sid];
+    return sid + ':' + (s ? (s.size || 0) : 0);
+  }
+  function embeddedCoverFor(uri) {
+    var k = embeddedKey(uri);
+    return k ? (embeddedCovers[k] || '') : '';
+  }
+  function ensureEmbeddedCover(uri) {
+    if (!uri || !AndroidMusic.getSongCoverAsync) return;
+    var sid = sidOfUri(uri);
+    if (!sid) return;
+    var k = embeddedKey(uri);
+    if (Object.prototype.hasOwnProperty.call(embeddedCovers, k)) return;   // 已有结果（含“没有”）
+    if (embeddedPending[sid]) return;
+    embeddedPending[sid] = true;
+    try { AndroidMusic.getSongCoverAsync(uri); } catch(e) { embeddedPending[sid] = false; }
+  }
+  window.__onSongCover = function(uri, data) {
+    var sid = sidOfUri(uri);
+    if (!sid) return;
+    embeddedPending[sid] = false;
+    embeddedCovers[embeddedKey(uri)] = data || '';
+    if (!coverBusy) updateCoverImages();
+  };
 
   function artistOf(uri) {
     if (!uri) return '未知歌手';
@@ -1540,6 +1773,8 @@
     return 0;
   }
   function coverFor(uri) {
+    var embedded = embeddedCoverFor(uri);
+    if (embedded) return embedded;      // 歌曲自带优先
     var pair = coverPairFor(artistOf(uri));
     return pair[songIndexInList(uri) % 2];
   }
@@ -1558,19 +1793,28 @@
   function coverOfNeighbor(which, fallback) {
     var u = neighborSong(which);
     if (!u) return fallback;
+    var emb = embeddedCoverFor(u);
+    if (emb) return emb;         // 下一首自带封面优先
     // 相邻歌还没读出歌手时，不知道它用哪套封面，先用当前歌手的另一张
     if (artistOf(u) === '未知歌手') return fallback;
     return coverFor(u);
   }
   // 内置封面是带透明角的圆形图，不用裁切；用户自定义的方形封面才走圆角裁切
+  // 自带封面由原生层裁成圆形 webp（透明角）后以 data:image/webp 传进来，也不用再裁
   function needsClip(src) {
     if (!src) return false;
-    return src !== 'cover_c.webp' && src !== 'cover2_c.webp';
+    if (src === 'cover_c.webp' || src === 'cover2_c.webp') return false;
+    if (src.indexOf('data:image/webp') === 0) return false;
+    return true;
   }
   function updateCoverImages() {
     if (coverBusy) return;   // 动画中不抢图，等动画结束统一换
     var a = document.getElementById('playerCover'), b = document.getElementById('coverPrev'), c = document.getElementById('coverNext');
     if (!a) return;
+    // 提前取当前歌与相邻歌的自带封面（后台读，读到再回调刷新）
+    ensureEmbeddedCover(curUri);
+    ensureEmbeddedCover(neighborSong('next'));
+    ensureEmbeddedCover(neighborSong('prev'));
     var sa = coverFor(curUri);
     var pair = coverPairFor(artistOf(curUri));
     var other = (sa === pair[0]) ? pair[1] : pair[0];
@@ -1965,9 +2209,11 @@
     list.scrollTop = Math.max(0, top);
   }
   function toggleLikeUri(uri) {
+    var sid = sidOfUri(uri);
+    if (!sid) return;
     var f = ensureFav();
-    var at = f.uris.indexOf(uri);
-    if (at >= 0) f.uris.splice(at, 1);
+    var at = f.sids.indexOf(sid);
+    if (at >= 0) f.sids.splice(at, 1);
     renderHome(); saveUi(); renderQueueSheet(); updatePlayer();
   }
 
@@ -2043,12 +2289,14 @@
     var st = {};
     try { st = JSON.parse(AndroidMusic.getState() || '{}'); } catch(e) {}
     allSongs = st.allSongs || [];
+    missingSongs = st.missingSongs || [];
     playlists = st.playlists || [];
     mode = st.mode || 'sequence';
     queueSource = st.queueSource || '';
+    rebuildSongMaps();
     loadArtistCovers();
     ensureFav();
-    if (name) refreshDir(true);
+    refreshDir(true);      // 无论有没有选目录都扫一次，让 JS 的 sid 与歌曲库对齐
     renderHome(); updatePlayer();
   }
   boot();

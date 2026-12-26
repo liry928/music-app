@@ -108,9 +108,10 @@ public class PlaybackService extends Service {
             java.util.concurrent.Executors.newSingleThreadExecutor();
     private final Random random = new Random();
 
-    // 播放统计：uri -> {累计播放毫秒, 播放次数}
+    // 播放统计：sid -> {累计播放毫秒, 播放次数}；同一首歌改名后仍记在一起
     private final java.util.HashMap<String, long[]> playStats = new java.util.HashMap<>();
     private String statUri = "";
+    private String statSid = "";
     private long statSessionMs = 0;
     private boolean statCounted = false;
     private int statTicks = 0;
@@ -336,6 +337,8 @@ public class PlaybackService extends Service {
                 }
             } else if ("removeBase".equals(cmd)) {
                 removeBase(arg);
+            } else if ("remapUris".equals(cmd)) {
+                remapLibraryUris();
             } else if ("removeUpNext".equals(cmd)) {
                 int i = upNextUris.indexOf(arg);
                 if (i >= 0) {
@@ -507,6 +510,47 @@ public class PlaybackService extends Service {
         emitState("queue");
     }
 
+    /** 扫描后发现歌曲 uri 变了（文件夹/文件改名）：把队列里仍指向旧 uri 的条目换成新 uri，
+     *  正在播放的那首如果还是同一 sid，就只更新 curUri，不打断播放。 */
+    private void remapLibraryUris() {
+        SongLibrary lib = SongLibrary.get(this);
+        boolean changed = false;
+        for (int i = 0; i < baseUris.size(); i++) {
+            String old = baseUris.get(i);
+            if (!looksLikeUri(old)) continue;
+            String sid = lib.sidForUri(old);
+            if (sid.isEmpty()) continue;
+            String now = lib.uriForSid(sid);
+            if (!now.isEmpty() && !now.equals(old)) { baseUris.set(i, now); changed = true; }
+        }
+        for (int i = 0; i < upNextUris.size(); i++) {
+            String old = upNextUris.get(i);
+            if (!looksLikeUri(old)) continue;
+            String sid = lib.sidForUri(old);
+            if (sid.isEmpty()) continue;
+            String now = lib.uriForSid(sid);
+            if (!now.isEmpty() && !now.equals(old)) { upNextUris.set(i, now); changed = true; }
+        }
+        if (looksLikeUri(curUri)) {
+            String sid = lib.sidForUri(curUri);
+            String now = sid.isEmpty() ? "" : lib.uriForSid(sid);
+            if (!now.isEmpty() && !now.equals(curUri)) {
+                // 当前这首歌文件确实被改名了：下次播放用它新地址，当前这遍不中断
+                if (curUri.equals(statUri)) statUri = now;
+                curUri = now;
+                changed = true;
+            }
+        }
+        if (changed) {
+            saveState();
+            emitState("queue");
+        }
+    }
+
+    private static boolean looksLikeUri(String s) {
+        return s != null && s.indexOf("://") > 0;
+    }
+
     private void finishQueue() {
         stopPlayback();
         emitState("track");
@@ -536,6 +580,7 @@ public class PlaybackService extends Service {
         if (!(curUri.equals(statUri) && startPos > 0)) {
             if (statsDirty) saveStats();
             statUri = curUri;
+            statSid = SongLibrary.get(this).sidForUri(curUri);
             statSessionMs = 0;
             statCounted = false;
             statTicks = 0;
@@ -948,14 +993,16 @@ public class PlaybackService extends Service {
             if (delta > 2000) delta = 2000;   // 长时间卡顿/休眠后不误加
             if (!curUri.equals(statUri)) {
                 statUri = curUri;
+                statSid = SongLibrary.get(this).sidForUri(curUri);
                 statSessionMs = 0;
                 statCounted = false;
                 statTicks = 0;
             }
-            long[] st = playStats.get(statUri);
+            if (statSid.isEmpty()) statSid = curUri;   // 没进歌库的（插队等）退回按 uri 记
+            long[] st = playStats.get(statSid);
             if (st == null) {
                 st = new long[] { 0L, 0L };
-                playStats.put(statUri, st);
+                playStats.put(statSid, st);
             }
             st[0] += delta;
             statSessionMs += delta;
@@ -983,7 +1030,18 @@ public class PlaybackService extends Service {
                 String k = it.next();
                 JSONObject v = o.optJSONObject(k);
                 if (v == null) continue;
-                playStats.put(k, new long[] { v.optLong("ms", 0), v.optLong("count", 0) });
+                String dk = k;
+                if (k.contains("://")) {   // 旧版按 uri 记的，迁移到 sid，改名后也不丢
+                    String sid = SongLibrary.get(this).sidForUri(k);
+                    if (sid != null && !sid.isEmpty()) dk = sid;
+                }
+                long[] cur = playStats.get(dk);
+                if (cur == null) {
+                    playStats.put(dk, new long[] { v.optLong("ms", 0), v.optLong("count", 0) });
+                } else {
+                    cur[0] += v.optLong("ms", 0);
+                    cur[1] += v.optLong("count", 0);
+                }
             }
         } catch (Exception ignored) {
         }

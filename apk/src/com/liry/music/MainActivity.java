@@ -189,71 +189,6 @@ public class MainActivity extends Activity {
     }
 
     // ==================== Directory scan ====================
-    private JSONArray scanAudioFiles() {
-        JSONArray result = new JSONArray();
-        String uriStr = prefs.getString("dir_uri", "");
-        if (uriStr.isEmpty()) return result;
-        try {
-            Uri treeUri = Uri.parse(uriStr);
-            Uri root = DocumentsContract.buildDocumentUriUsingTree(treeUri,
-                    DocumentsContract.getTreeDocumentId(treeUri));
-            List<Uri> dirs = new ArrayList<>();
-            dirs.add(root);
-            List<String[]> found = new ArrayList<>();
-            int guard = 0;
-            while (!dirs.isEmpty() && guard++ < 500) {
-                Uri dir = dirs.remove(0);
-                Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(dir,
-                        DocumentsContract.getDocumentId(dir));
-                Cursor c = null;
-                try {
-                    c = getContentResolver().query(children, new String[]{
-                            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                            DocumentsContract.Document.COLUMN_MIME_TYPE,
-                            DocumentsContract.Document.COLUMN_SIZE,
-                            DocumentsContract.Document.COLUMN_FLAGS
-                    }, null, null, null);
-                    while (c != null && c.moveToNext()) {
-                        String id = c.getString(0);
-                        String name = c.getString(1);
-                        String mime = c.getString(2);
-                        long size = c.getLong(3);
-                        int flags = c.getInt(4);
-                        if (name == null) continue;
-                        boolean isDir = DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)
-                                || (mime == null && (flags & DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE) != 0);
-                        Uri child = DocumentsContract.buildDocumentUriUsingTree(dir, id);
-                        if (isDir) {
-                            dirs.add(child);
-                        } else if (isAudio(name, mime)) {
-                            found.add(new String[]{child.toString(), name, String.valueOf(size)});
-                        }
-                    }
-                } catch (Exception ignored) {
-                } finally {
-                    if (c != null) c.close();
-                }
-            }
-            Collections.sort(found, new Comparator<String[]>() {
-                @Override
-                public int compare(String[] a, String[] b) {
-                    return naturalCompare(a[1], b[1]);
-                }
-            });
-            for (String[] f : found) {
-                JSONObject o = new JSONObject();
-                o.put("uri", f[0]);
-                o.put("name", f[1]);
-                o.put("size", Long.parseLong(f[2]));
-                result.put(o);
-            }
-        } catch (Exception e) {
-            AppLog.e("Scan", "扫描目录失败: " + e, e);
-        }
-        return result;
-    }
-
     private static boolean isAudio(String name, String mime) {
         if (mime != null && mime.startsWith("audio/")) return true;
         String lower = name.toLowerCase(Locale.US);
@@ -808,8 +743,49 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String scanDir() {
-            JSONArray arr = scanAudioFiles();
-            return arr.toString();
+            try {
+                JSONObject r = SongLibrary.get(MainActivity.this).scan();
+                SongLibrary.get(MainActivity.this).startFingerprintFill();
+                // 歌曲库更新后让播放队列里的旧 uri 跟着改名更新
+                if (PlaybackService.isRunning()) PlaybackService.cmd(MainActivity.this, "remapUris", "");
+                return r.toString();
+            } catch (Exception e) {
+                AppLog.e("Scan", "扫描失败: " + e, e);
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
+        public String getSongSid(String uri) {
+            return SongLibrary.get(MainActivity.this).sidForUri(uri);
+        }
+
+        @JavascriptInterface
+        public void purgeMissingSongs() {
+            SongLibrary.get(MainActivity.this).purgeMissing();
+        }
+
+        /** 读歌曲自带封面（后台线程）；有则回调 __onSongCover(key, dataUri)，没有回调 __onSongCover(key, "")。 */
+        @JavascriptInterface
+        public void getSongCoverAsync(final String uri) {
+            if (uri == null || uri.isEmpty()) return;
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final String key = SongLibrary.get(MainActivity.this).coverKey(uri);
+                    final String dataUri = loadEmbeddedCover(uri, key);
+                    uiHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                webView.evaluateJavascript("window.__onSongCover && window.__onSongCover("
+                                        + jsQuote(uri) + "," + jsQuote(dataUri == null ? "" : dataUri)
+                                        + ");", null);
+                            } catch (Exception ignored) {}
+                        }
+                    });
+                }
+            }, "embedded-cover").start();
         }
 
         @JavascriptInterface
@@ -1037,6 +1013,124 @@ public class MainActivity extends Activity {
     private void deleteCoverFile(String name) {
         if (name == null || name.isEmpty() || name.contains("/") || name.contains("..")) return;
         try { new File(coverDir(), name).delete(); } catch (Exception ignored) {}
+    }
+
+    // ==================== 歌曲自带封面 ====================
+
+    private static final int EMBED_CACHE_MAX = 600;
+
+    private File embedCoverDir() { return new File(getFilesDir(), "embed_covers"); }
+
+    /** 后台给 WebView 读一首歌的内嵌封面；有返回 data URI（圆形 webp），没有返回 ""。 */
+    private String loadEmbeddedCover(String uri, String key) {
+        try {
+            File dir = embedCoverDir();
+            if (!dir.exists()) dir.mkdirs();
+            File f = new File(dir, "e_" + key + ".webp");
+            if (f.exists() && f.length() > 0) return dataUriOf(f);
+            // 之前确认过没有内嵌图，直接跳过
+            File none = new File(dir, "n_" + key);
+            if (none.exists()) return "";
+            MediaMetadataRetriever r = null;
+            Bitmap bm = null;
+            try {
+                r = new MediaMetadataRetriever();
+                r.setDataSource(MainActivity.this, Uri.parse(uri));
+                byte[] pic = r.getEmbeddedPicture();
+                if (pic == null || pic.length == 0) {
+                    try { none.createNewFile(); } catch (Exception ignored) {}
+                    return "";
+                }
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(pic, 0, pic.length, o);
+                int sample = 1;
+                if (o.outWidth > 0) {
+                    while (o.outWidth / (sample * 2) >= 500 && o.outHeight / (sample * 2) >= 500) sample *= 2;
+                }
+                BitmapFactory.Options d = new BitmapFactory.Options();
+                d.inSampleSize = sample;
+                bm = BitmapFactory.decodeByteArray(pic, 0, pic.length, d);
+                if (bm == null) return "";
+            } catch (Exception e) {
+                AppLog.w("Cover", "读内嵌封面失败 " + uri + ": " + e);
+                return "";
+            } finally {
+                if (r != null) { try { r.release(); } catch (Exception ignored) {} }
+            }
+            Bitmap sq = scaleCover(bm);
+            if (sq != bm) bm.recycle();
+            Bitmap circ = circleCover(sq);
+            if (circ != sq) sq.recycle();
+            File tmp = new File(dir, "t_" + key + ".webp");
+            FileOutputStream out = null;
+            try {
+                out = new FileOutputStream(tmp);
+                Bitmap.CompressFormat fmt = Build.VERSION.SDK_INT >= 30
+                        ? Bitmap.CompressFormat.WEBP_LOSSY : Bitmap.CompressFormat.WEBP;
+                circ.compress(fmt, 90, out);
+                out.close(); out = null;
+                if (f.exists()) f.delete();
+                if (!tmp.renameTo(f)) { tmp.delete(); }
+            } catch (Exception e) {
+                AppLog.w("Cover", "写内嵌封面缓存失败: " + e);
+                try { if (out != null) out.close(); } catch (Exception ignored) {}
+                tmp.delete();
+            } finally {
+                try { circ.recycle(); } catch (Exception ignored) {}
+            }
+            if (!f.exists() || f.length() == 0) return "";
+            trimEmbedCache(dir);
+            return dataUriOf(f);
+        } catch (Exception e) {
+            AppLog.w("Cover", "内嵌封面处理失败 " + uri + ": " + e);
+            return "";
+        }
+    }
+
+    private String dataUriOf(File f) {
+        FileInputStream in = null;
+        try {
+            in = new FileInputStream(f);
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            return "data:image/webp;base64," + android.util.Base64.encodeToString(
+                    bos.toByteArray(), android.util.Base64.NO_WRAP);
+        } catch (Exception e) {
+            return "";
+        } finally {
+            try { if (in != null) in.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    private Bitmap circleCover(Bitmap src) {
+        int size = Math.min(src.getWidth(), src.getHeight());
+        Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(out);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        android.graphics.Path path = new android.graphics.Path();
+        path.addCircle(size / 2f, size / 2f, size / 2f, android.graphics.Path.Direction.CW);
+        c.clipPath(path);
+        c.drawBitmap(src, (size - src.getWidth()) / 2f, (size - src.getHeight()) / 2f, p);
+        return out;
+    }
+
+    /** 简单清理：文件数超过上限时删最久未用的缓存文件。 */
+    private void trimEmbedCache(File dir) {
+        try {
+            File[] fs = dir.listFiles();
+            if (fs == null || fs.length <= EMBED_CACHE_MAX) return;
+            java.util.Arrays.sort(fs, new java.util.Comparator<File>() {
+                @Override
+                public int compare(File a, File b) {
+                    return Long.compare(a.lastModified(), b.lastModified());
+                }
+            });
+            int remove = fs.length - EMBED_CACHE_MAX;
+            for (int i = 0; i < remove; i++) fs[i].delete();
+        } catch (Exception ignored) {}
     }
 
     /** includeData=true 时把图片转成 data URI 供 WebView 显示。 */
