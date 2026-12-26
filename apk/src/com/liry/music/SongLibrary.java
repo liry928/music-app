@@ -174,6 +174,7 @@ class SongLibrary {
     public JSONObject scan() {
         JSONArray present = new JSONArray();
         JSONArray missing = new JSONArray();
+        JSONArray unread = new JSONArray();
         boolean complete = true;
         String uriStr = prefs.getString("dir_uri", "");
         List<String[]> found = new ArrayList<>();
@@ -362,11 +363,15 @@ class SongLibrary {
             try { doc.put("songs", out); } catch (Exception ignored) {}
             saveLocked();
 
-            // 6. 输出（按歌名自然排序）
+            // 6. 输出（按歌名自然排序）；absent 是扫描不完整时没读到的歌，未判失效但也要保留
             List<JSONObject> ps = new ArrayList<>();
             List<JSONObject> ms = new ArrayList<>();
-            for (JSONObject e : entries) {
-                if (e.optInt("missing", 0) == 1) ms.add(e); else ps.add(e);
+            List<JSONObject> absent = new ArrayList<>();
+            for (int i = 0; i < entries.size(); i++) {
+                JSONObject e = entries.get(i);
+                if (e.optInt("missing", 0) == 1) ms.add(e);
+                else if (i < seen.length && !seen[i]) absent.add(e);
+                else ps.add(e);
             }
             Comparator<JSONObject> cmp = new Comparator<JSONObject>() {
                 @Override
@@ -376,14 +381,17 @@ class SongLibrary {
             };
             Collections.sort(ps, cmp);
             Collections.sort(ms, cmp);
+            Collections.sort(absent, cmp);
             for (JSONObject e : ps) present.put(toOut(e));
             for (JSONObject e : ms) missing.put(toOut(e));
+            for (JSONObject e : absent) unread.put(toOut(e));
         }
 
         JSONObject result = new JSONObject();
         try {
             result.put("songs", present);
             result.put("missing", missing);
+            result.put("absent", unread);
             result.put("complete", complete);
         } catch (Exception ignored) {}
         return result;

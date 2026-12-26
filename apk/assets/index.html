@@ -795,6 +795,14 @@
       if (!res || !(res.songs instanceof Array)) { if (!silent) toast('读取目录失败'); return; }
       allSongs = res.songs;
       missingSongs = res.missing instanceof Array ? res.missing : [];
+      // 扫描不完整时没读到的歌：先保留（不判失效），免得一次失败把歌从歌单里弄没
+      if (res.absent instanceof Array && res.absent.length) {
+        var have = {};
+        for (var ai = 0; ai < allSongs.length; ai++) have[allSongs[ai].sid] = 1;
+        for (var aj = 0; aj < res.absent.length; aj++) {
+          if (!have[res.absent[aj].sid]) { res.absent[aj].unread = 1; allSongs.push(res.absent[aj]); }
+        }
+      }
       rebuildSongMaps();
       // 旧版歌单存的是 uri：迁移成 sid；新歌单直接按 sid 保留，失效不删
       migratePlaylists();
