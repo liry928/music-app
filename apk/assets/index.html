@@ -162,15 +162,18 @@
   .pp-title-block { width: 100%; text-align: center; padding: 0 76px; }
   .pp-title-block h1 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: .3px;
                        overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pp-title-block h1 .ttl { display: inline-block; }
-  .pp-title-block h1.mq { text-overflow: clip;
+  .pp-title-block h1 .ttl-row { display: inline-flex; }
+  .pp-title-block h1 .ttl { display: inline-block; flex: 0 0 auto; }
+  .pp-title-block h1 .ttl-copy { display: none; }
+  .pp-title-block h1.mq { text-overflow: clip; text-align: left;
                           -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
                           mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%); }
-  .pp-title-block h1.mq .ttl { animation: ppTitleScroll 10s ease-in-out infinite; will-change: transform; }
+  .pp-title-block h1.mq .ttl { padding-right: 48px; }
+  .pp-title-block h1.mq .ttl-copy { display: inline-block; }
+  .pp-title-block h1.mq .ttl-row { animation: ppTitleScroll linear infinite; will-change: transform; }
   @keyframes ppTitleScroll {
-    0%, 8% { transform: translateX(0); }
-    50%, 58% { transform: translateX(var(--mtd, 0px)); }
-    100% { transform: translateX(0); }
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
   }
   .pp-title-block p { margin: 3px 0 0; font-size: 12px; color: #9aa0a6;
                       overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -436,7 +439,7 @@
       </svg>
     </button>
     <div class="pp-title-block">
-      <h1 id="ppTitle"><span class="ttl" id="ppTitleText">未播放</span></h1>
+      <h1 id="ppTitle"><span class="ttl-row" id="ppTitleRow"><span class="ttl" id="ppTitleText">未播放</span></span></h1>
       <p id="ppArtist">本地音乐</p>
     </div>
   </div>
@@ -1641,7 +1644,7 @@
     }, 16);
   }
 
-  // 详情页歌名：不溢出时居中省略号；溢出时左右渐隐 + 来回滚动（歌单行不滚动）
+  // 详情页歌名：不溢出时居中省略；溢出时左右渐隐 + 单向向左循环滚动（歌单行不滚动）
   var titleMarqueeFor = '';
   function setPlayerTitle(text) {
     var h = document.getElementById('ppTitle');
@@ -1650,28 +1653,39 @@
     var t = text || '未播放';
     if (titleMarqueeFor === t) return;
     titleMarqueeFor = t;
-    span.textContent = t;
+    // 循环滚动用两份相同文本首尾相接，位移恰好一份宽度 → 无缝衔接
+    var row = document.getElementById('ppTitleRow');
+    row.innerHTML = '';
+    var a = document.createElement('span'); a.className = 'ttl'; a.id = 'ppTitleText'; a.textContent = t;
+    var b = document.createElement('span'); b.className = 'ttl ttl-copy'; b.textContent = t; b.setAttribute('aria-hidden','true');
+    row.appendChild(a); row.appendChild(b);
+    row.style.animation = '';
     h.className = '';
-    h.style.removeProperty('--mtd');
     if (!playerOpen) return;
     applyTitleMarquee();
   }
-  // 量一次宽度：溢出才开启跑马灯，否则保持居中省略
+  // 量一次宽度：溢出才开启单向循环滚动，否则保持居中省略
   function applyTitleMarquee() {
     var h = document.getElementById('ppTitle');
+    var row = document.getElementById('ppTitleRow');
     var span = document.getElementById('ppTitleText');
-    if (!h || !span || !playerOpen) return;
+    if (!h || !row || !span || !playerOpen) return;
     if (h.clientWidth <= 0) {   // 页面刚显示，等布局完成再量
       requestAnimationFrame(applyTitleMarquee);
       return;
     }
     var overflow = span.scrollWidth - h.clientWidth;
     if (overflow > 2) {
-      h.style.setProperty('--mtd', (-overflow) + 'px');
+      // 滚动时长按标题长度定，避免长标题滚得过快
+      var secs = Math.max(6, Math.min(18, 4 + span.scrollWidth / 60));
+      row.style.animationDuration = secs + 's';
       h.className = 'mq';
     } else {
       h.className = '';
-      h.style.removeProperty('--mtd');
+      row.style.animationDuration = '';
+      // 不滚动时只留一份文本，保持居中
+      var copy = row.querySelector('.ttl-copy');
+      if (copy) copy.parentNode.removeChild(copy);
     }
   }
 
