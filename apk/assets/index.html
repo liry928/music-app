@@ -1725,6 +1725,11 @@
   var prevBaseIndex = -1;
   var COVER_GAP = 390;              // 中心到相邻封面的距离：封面 250 + 空隙 140
   var COVER_REVEAL = 28;            // 拖动超过这个距离，相邻封面才出现
+  var COVER_EASE = 'cubic-bezier(.33,.33,.5,1)';   // 起手速度≈平均速度、末段减速停住，不再一开始猛冲
+  var COVER_ANIM_MS = 240;          // 滑完整段 390px 的时长，按剩余距离缩放
+  var COVER_ANIM_MIN = 160;         // 剩余距离很短时的最短时长
+  var COVER_ANIM_MAX = 300;         // 最长时长
+  var coverPosX = 0;                // 上一帧画面上封面的实际位移，松手后从这里接着滑
   var coverDragCommitted = false;
   var coverBusy = false;
   var coverAck = false;        // 切歌回包已到
@@ -1857,10 +1862,11 @@
     var want = 'pp-cover-side ' + (which === 'next' ? 'right' : 'left') + (on ? ' show' : '');
     if (el.className !== want) el.className = want;
   }
-  function setCoverTrack(x, animated, ms) {
+  function setCoverTrack(x, animated, ms, ease) {
     var t = coverTrackEl || (coverTrackEl = document.getElementById('coverTrack'));
     if (!t) return;
-    t.style.transition = animated ? 'transform ' + (ms || 240) + 'ms cubic-bezier(.22,.9,.3,1)' : 'none';
+    coverPosX = x;
+    t.style.transition = animated ? 'transform ' + (ms || 240) + 'ms ' + (ease || COVER_EASE) : 'none';
     t.style.transform = 'translate3d(' + x + 'px,0,0)';
   }
   function doFinishCoverSwitch() {
@@ -1903,7 +1909,8 @@
   }
 
   // 开一次新的封面动画：返回本次序号，旧定时器/旧回调按序号作废
-  function startCoverSwitch(dir, ackNow) {
+  // fromX：起始位移（拖动提交时传当前跟手位置，从那里接着滑，不再先回 0）
+  function startCoverSwitch(dir, ackNow, fromX) {
     var gen = ++coverSeq;
     swAt = 0; swStage = '';
     swStamp('start');
@@ -1913,22 +1920,38 @@
     showCoverSide('next', false);
     showCoverSide('prev', false);
     showCoverSide(dir < 0 ? 'next' : 'prev', true);
-    setCoverTrack(0, false);
-    setTimeout(function() {
+    var hasFrom = (typeof fromX === 'number' && isFinite(fromX));
+    var startX = hasFrom ? fromX : 0;
+    setCoverTrack(startX, false);
+    var target = dir < 0 ? -COVER_GAP : COVER_GAP;
+    var dist = Math.abs(target - startX);
+    // 剩余距离越长滑得越久、越短越快；时长与距离成正比，手感稳定
+    var ms = Math.round(COVER_ANIM_MS * dist / COVER_GAP);
+    if (ms < COVER_ANIM_MIN) ms = COVER_ANIM_MIN;
+    if (ms > COVER_ANIM_MAX) ms = COVER_ANIM_MAX;
+    var begin = function() {
       if (gen !== coverSeq) return;
-      setCoverTrack(dir < 0 ? -COVER_GAP : COVER_GAP, true, 220);
+      setCoverTrack(target, true, ms, COVER_EASE);
       swStamp('slide');
-    }, 16);
-    setTimeout(function() {
-      if (gen !== coverSeq) return;
-      coverAnimDone = true;
-      swStamp('animDone ack=' + coverAck);
-      if (coverAck) doFinishCoverSwitch();
-    }, 250);
+      setTimeout(function() {
+        if (gen !== coverSeq) return;
+        coverAnimDone = true;
+        swStamp('animDone ack=' + coverAck);
+        if (coverAck) doFinishCoverSwitch();
+      }, ms + 10);
+    };
+    if (hasFrom) {
+      // 拖动提交：把当前位置先落成一帧，再立刻开始减速，中间不再停 16ms
+      var t = coverTrackEl || (coverTrackEl = document.getElementById('coverTrack'));
+      if (t) { try { void t.offsetWidth; } catch(e) {} }
+      begin();
+    } else {
+      setTimeout(begin, 16);
+    }
     // 兜底：若切歌没有回包（如只有一首歌），把封面带回中间
     setTimeout(function() {
       if (gen !== coverSeq || !coverBusy) return;
-      swLog('timeout fallback 1200ms');
+      swLog('timeout fallback ' + (1200 + ms) + 'ms');
       coverBusy = false;
       coverAck = false;
       coverAnimDone = false;
@@ -1937,7 +1960,7 @@
       showCoverSide('prev', false);
       setCoverTrack(0, false);
       updateCoverImages();
-    }, 1200);
+    }, 1200 + ms);
     return gen;
   }
   // 切歌回包：如果封面已经在滑动中（拖动提交或按钮切歌），等动画放完再换图；否则播一次滑入动画
@@ -2049,7 +2072,8 @@
   }
   function coverCommit(dir) {
     if (coverBusy) return;
-    var gen = startCoverSwitch(dir, false);
+    // 从松手时画面上的位置接着滑向目标，不再先弹回中间再冲出去
+    var gen = startCoverSwitch(dir, false, coverPosX);
     // 立即发切歌命令，不再等动画；回包若先到就等动画放完再换图
     swLog('swipe release dir=' + dir + ' gen=' + gen);
     cmd(dir < 0 ? 'next' : 'prev', '');
@@ -2093,11 +2117,11 @@
       coverDragging = false;
       var dx = coverDragDx, dy = coverDragDy;
       var switchDir = 0;
+      var v = 0;
       if (!cancelled) {
         var upT = coverNow();
         coverSamples.push({ t: upT, x: e && e.clientX !== undefined ? e.clientX : coverDragStartX + dx });
         if (coverSamples.length > 8) coverSamples.shift();
-        var v = 0;
         var last = coverSamples[coverSamples.length - 1];
         var baseS = coverSamples[0];
         for (var i = coverSamples.length - 1; i >= 0; i--) {
@@ -2116,10 +2140,16 @@
         pendingCoverDir = switchDir;
         coverCommit(switchDir);
       } else {
-        setCoverTrack(0, true, 200);
+        // 没到切换阈值：从当前位置按松手速度自然减速收回中间
+        var backMs = Math.round(Math.abs(dx) * 1.1);
+        var rsp = Math.abs(v || 0);
+        if (rsp > 0.05) backMs = Math.round(2 * Math.abs(dx) / rsp);
+        if (backMs < 120) backMs = 120;
+        if (backMs > 300) backMs = 300;
+        setCoverTrack(0, true, backMs, COVER_EASE);
         setTimeout(function () {
           if (!coverBusy) { showCoverSide('next', false); showCoverSide('prev', false); }
-        }, 220);
+        }, backMs + 20);
       }
     };
     coverTrackEl.addEventListener('pointerup', function(e) { endCoverSwipe(e, false); });
