@@ -29,6 +29,8 @@ public class UpdateFileProvider extends ContentProvider {
 
     @Override
     public String getType(Uri uri) {
+        String name = uri.getLastPathSegment();
+        if (name != null && (name.endsWith(".txt") || name.endsWith(".log"))) return "text/plain";
         return "application/vnd.android.package-archive";
     }
 

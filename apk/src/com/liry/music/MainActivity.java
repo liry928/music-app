@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -11,6 +12,9 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.media.MediaMetadataRetriever;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
@@ -33,6 +37,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -50,6 +55,7 @@ import java.util.Locale;
 public class MainActivity extends Activity {
 
     private static final int REQ_PICK_DIR = 1001;
+    private static final int REQ_PICK_COVER = 1002;
     private static final String REPO_API = "https://api.github.com/repos/liry928/music-app/releases/latest";
     private static final String REPO_ATOM = "https://github.com/liry928/music-app/releases.atom";
     private static final String REPO_DOWNLOAD_BASE = "https://github.com/liry928/music-app/releases/download/";
@@ -66,6 +72,8 @@ public class MainActivity extends Activity {
     private boolean pendingCleanup = false;
     private long lastManualCheckAt = 0L;
     private AlertDialog updateDialog = null;
+    private String pendingCoverArtist = null;
+    private int pendingCoverSlot = 0;
 
     private static final List<String> AUDIO_EXT = Arrays.asList(
             ".m4a", ".mp3", ".flac", ".wav", ".ogg", ".aac", ".opus", ".wma", ".aiff", ".m4b");
@@ -111,6 +119,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("music_prefs", MODE_PRIVATE);
+        AppLog.init(this);
+        AppLog.installCrashHandler();
+        AppLog.i("App", "启动 " + currentVersionName());
 
         webView = new WebView(this);
         setContentView(webView);
@@ -134,6 +145,12 @@ public class MainActivity extends Activity {
                     return true;
                 }
                 return false;
+            }
+            @Override
+            public void onReceivedError(WebView view, android.webkit.WebResourceRequest request,
+                                        android.webkit.WebResourceError error) {
+                AppLog.e("WebView", "加载失败 " + (request == null ? "" : request.getUrl())
+                        + " : " + (error == null ? "" : error.getDescription()));
             }
         });
         webView.setWebChromeClient(new WebChromeClient());
@@ -231,7 +248,8 @@ public class MainActivity extends Activity {
                 o.put("size", Long.parseLong(f[2]));
                 result.put(o);
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            AppLog.e("Scan", "扫描目录失败: " + e, e);
         }
         return result;
     }
@@ -316,6 +334,7 @@ public class MainActivity extends Activity {
                 boolean isManual = !silent || pendingManualCheck;
                 pendingManualCheck = false;
                 if (error != null) {
+                    AppLog.e("Update", "检查更新失败: " + describeCheckError(error), error);
                     if (isManual) {
                         final String msg = describeCheckError(error);
                         uiHandler.post(new Runnable() {
@@ -349,6 +368,8 @@ public class MainActivity extends Activity {
                 final String urlFinal = apkUrl;
                 final long sizeFinal = size;
                 final String digestFinal = digest;
+                AppLog.i("Update", "检查完成: 远端 " + tag + " 本地 " + currentVersionName()
+                        + " 有新版=" + newer + " 包=" + (urlFinal == null ? "无" : urlFinal));
                 if (newer && urlFinal != null && !urlFinal.isEmpty()) {
                     uiHandler.post(new Runnable() {
                         @Override
@@ -465,6 +486,7 @@ public class MainActivity extends Activity {
                     FileOutputStream fos = null;
                     try {
                         final int channel = attempt;
+                        AppLog.i("Update", "下载通道 " + attempt + ": " + urls[attempt]);
                         if (attempt > 0) {
                             uiHandler.post(new Runnable() {
                                 @Override
@@ -520,8 +542,10 @@ public class MainActivity extends Activity {
                         if (out.exists()) out.delete();
                         if (!part.renameTo(out)) throw new Exception("保存失败");
                         ok = true;
+                        AppLog.i("Update", "下载成功 通道" + attempt + " 字节 " + out.length());
                     } catch (final Exception e) {
                         lastErr = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                        AppLog.e("Update", "下载失败 通道" + attempt + ": " + lastErr, e);
                         if (fos != null) try { fos.close(); } catch (Exception ignored) {}
                         if (in != null) try { in.close(); } catch (Exception ignored) {}
                         if (conn != null) conn.disconnect();
@@ -530,6 +554,7 @@ public class MainActivity extends Activity {
                 }
                 final boolean success = ok;
                 final String errFinal = lastErr;
+                if (!success) AppLog.e("Update", "全部下载通道失败，最后错误: " + errFinal);
                 uiHandler.post(new Runnable() {
                     @Override
                     public void run() {
@@ -545,9 +570,10 @@ public class MainActivity extends Activity {
 
     private void startInstall() {
         File f = updateApkFile();
-        if (!f.exists()) { toast("安装包不存在"); return; }
+        if (!f.exists()) { AppLog.e("Update", "安装包不存在: " + f); toast("安装包不存在"); return; }
         if (!canInstallUnknownApps()) {
             pendingInstallAfterPermission = true;
+            AppLog.w("Update", "缺少安装未知应用权限");
             toast("请允许本应用安装未知应用");
             Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:" + getPackageName()));
@@ -574,6 +600,7 @@ public class MainActivity extends Activity {
             startActivity(i);
             pendingCleanup = true;
         } catch (Exception e) {
+            AppLog.e("Update", "无法启动安装: " + e, e);
             toast("无法启动安装：" + e.getMessage());
         }
     }
@@ -683,12 +710,15 @@ public class MainActivity extends Activity {
             return httpGetJson(REPO_API);
         } catch (Exception e) {
             apiError = e;
+            AppLog.w("Update", "REST 接口失败: " + e);
         }
         try {
             String xml = httpGetText(REPO_ATOM, "application/atom+xml");
             JSONObject rel = parseLatestFromAtom(xml);
             if (rel != null) return rel;
-        } catch (Exception ignored) {
+            AppLog.w("Update", "Atom 解析无结果");
+        } catch (Exception e2) {
+            AppLog.w("Update", "Atom 回退失败: " + e2);
         }
         throw apiError;
     }
@@ -883,6 +913,225 @@ public class MainActivity extends Activity {
         public String getArtist(String uri) {
             return readArtist(uri);
         }
+
+        @JavascriptInterface
+        public String getLogs() {
+            return AppLog.readTail(2000);
+        }
+
+        @JavascriptInterface
+        public void logJsError(String msg) {
+            AppLog.e("JS", msg == null ? "(empty)" : msg);
+        }
+
+        @JavascriptInterface
+        public void clearLogs() {
+            AppLog.clear();
+        }
+
+        @JavascriptInterface
+        public void copyText(final String text) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("日志", text == null ? "" : text));
+                        toast("已复制");
+                    } catch (Exception e) {
+                        toast("复制失败");
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void shareLogs() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        final String text = AppLog.readTail(2000);
+                        File dir = updateDir();
+                        if (!dir.exists()) dir.mkdirs();
+                        File f = new File(dir, "music-log.txt");
+                        FileOutputStream out = new FileOutputStream(f);
+                        out.write(text.getBytes("UTF-8"));
+                        out.close();
+                        Uri u = Uri.parse("content://" + UpdateFileProvider.AUTHORITY + "/" + f.getName());
+                        Intent i = new Intent(Intent.ACTION_SEND);
+                        i.setType("text/plain");
+                        i.putExtra(Intent.EXTRA_STREAM, u);
+                        i.putExtra(Intent.EXTRA_SUBJECT, "音乐日志");
+                        i.putExtra(Intent.EXTRA_TEXT, text);
+                        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        i.setClipData(ClipData.newRawUri("music-log.txt", u));
+                        startActivity(Intent.createChooser(i, "分享日志"));
+                    } catch (Exception e) {
+                        AppLog.e("Log", "分享日志失败: " + e, e);
+                        toast("分享日志失败");
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String getArtistCovers() {
+            return loadArtistCoversJson(true);
+        }
+
+        @JavascriptInterface
+        public void pickArtistCover(final String artist, final int slot) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    pendingCoverArtist = artist == null ? "" : artist;
+                    pendingCoverSlot = slot;
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.setType("image/*");
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    try { startActivityForResult(i, REQ_PICK_COVER); }
+                    catch (Exception e) { AppLog.e("Cover", "选择图片失败: " + e, e); toast("无法选择图片"); }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String addArtistCoverName(final String artist) {
+            try {
+                String name = artist == null ? "" : artist.trim();
+                if (name.isEmpty()) return loadArtistCoversJson(true);
+                JSONObject map = readCoverMap();
+                if (!map.has(name)) {
+                    map.put(name, new JSONObject());
+                    writeCoverMap(map);
+                }
+            } catch (Exception ignored) {}
+            return loadArtistCoversJson(true);
+        }
+    }
+
+    // ==================== 歌手封面 ====================
+
+    private File coverDir() { return new File(getFilesDir(), "covers"); }
+
+    private JSONObject readCoverMap() {
+        try {
+            String s = prefs.getString("artist_covers", "{}");
+            JSONObject o = new JSONObject(s == null ? "{}" : s);
+            return o;
+        } catch (Exception e) {
+            return new JSONObject();
+        }
+    }
+
+    private void writeCoverMap(JSONObject map) {
+        prefs.edit().putString("artist_covers", map.toString()).apply();
+    }
+
+    private void deleteCoverFile(String name) {
+        if (name == null || name.isEmpty() || name.contains("/") || name.contains("..")) return;
+        try { new File(coverDir(), name).delete(); } catch (Exception ignored) {}
+    }
+
+    /** includeData=true 时把图片转成 data URI 供 WebView 显示。 */
+    private String loadArtistCoversJson(boolean includeData) {
+        try {
+            JSONObject map = readCoverMap();
+            JSONObject result = new JSONObject();
+            java.util.Iterator<String> it = map.keys();
+            while (it.hasNext()) {
+                String artist = it.next();
+                JSONObject v = map.optJSONObject(artist);
+                JSONObject out = new JSONObject();
+                if (v != null) {
+                    for (int slot = 1; slot <= 2; slot++) {
+                        String key = "c" + slot;
+                        String fn = v.optString(key, "");
+                        if (includeData && !fn.isEmpty()) {
+                            File f = new File(coverDir(), fn);
+                            if (f.exists()) {
+                                FileInputStream in = new FileInputStream(f);
+                                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                                byte[] buf = new byte[8192];
+                                int n;
+                                while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                                in.close();
+                                String b64 = android.util.Base64.encodeToString(bos.toByteArray(), android.util.Base64.NO_WRAP);
+                                out.put(key, "data:image/jpeg;base64," + b64);
+                                continue;
+                            }
+                        }
+                        out.put(key, fn);
+                    }
+                }
+                result.put(artist, out);
+            }
+            return result.toString();
+        } catch (Exception e) {
+            AppLog.e("Cover", "读取歌手封面失败: " + e, e);
+            return "{}";
+        }
+    }
+
+    private Bitmap scaleCover(Bitmap src) {
+        int w = src.getWidth(), h = src.getHeight();
+        int side = Math.min(w, h);
+        int left = (w - side) / 2, top = (h - side) / 2;
+        Bitmap sq = Bitmap.createBitmap(src, left, top, side, side);
+        Bitmap out = Bitmap.createScaledBitmap(sq, 500, 500, true);
+        if (out != sq) sq.recycle();
+        return out;
+    }
+
+    private void saveArtistCover(Uri uri) {
+        final String artist = pendingCoverArtist;
+        final int slot = pendingCoverSlot;
+        pendingCoverArtist = null;
+        if (artist == null) return;
+        InputStream in = null;
+        FileOutputStream out = null;
+        try {
+            File dir = coverDir();
+            if (!dir.exists()) dir.mkdirs();
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inJustDecodeBounds = true;
+            in = getContentResolver().openInputStream(uri);
+            BitmapFactory.decodeStream(in, null, opts);
+            if (in != null) { in.close(); in = null; }
+            int sample = 1;
+            if (opts.outWidth > 0) {
+                while (opts.outWidth / (sample * 2) >= 500 && opts.outHeight / (sample * 2) >= 500) sample *= 2;
+            }
+            BitmapFactory.Options dec = new BitmapFactory.Options();
+            dec.inSampleSize = sample;
+            in = getContentResolver().openInputStream(uri);
+            Bitmap bmp = BitmapFactory.decodeStream(in, null, dec);
+            if (in != null) { in.close(); in = null; }
+            if (bmp == null) { toast("无法读取图片"); return; }
+            Bitmap small = scaleCover(bmp);
+            if (small != bmp) bmp.recycle();
+            String fn = "c_" + System.currentTimeMillis() + "_" + slot + ".jpg";
+            File f = new File(dir, fn);
+            out = new FileOutputStream(f);
+            small.compress(Bitmap.CompressFormat.JPEG, 88, out);
+            out.close(); out = null;
+            small.recycle();
+            JSONObject map = readCoverMap();
+            JSONObject v = map.optJSONObject(artist);
+            if (v == null) { v = new JSONObject(); map.put(artist, v); }
+            deleteCoverFile(v.optString("c" + slot, ""));
+            v.put("c" + slot, fn);
+            writeCoverMap(map);
+            AppLog.i("Cover", "已保存歌手封面 " + artist + " #" + slot);
+            webView.evaluateJavascript("window.__onArtistCoversChanged && window.__onArtistCoversChanged();", null);
+        } catch (Exception e) {
+            AppLog.e("Cover", "保存歌手封面失败: " + e, e);
+            toast("保存封面失败");
+        } finally {
+            try { if (in != null) in.close(); } catch (Exception ignored) {}
+            try { if (out != null) out.close(); } catch (Exception ignored) {}
+        }
     }
 
     private String readArtist(String uri) {
@@ -899,7 +1148,8 @@ public class MainActivity extends Activity {
                 a = a.trim();
                 if (!a.isEmpty()) return a;
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            AppLog.w("Artist", "读歌手标签失败 " + uri + ": " + e);
         } finally {
             if (r != null) {
                 try { r.release(); } catch (Exception ignored) {}
@@ -911,6 +1161,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_COVER && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            saveArtistCover(data.getData());
+            return;
+        }
         if (requestCode == REQ_PICK_DIR && resultCode == RESULT_OK && data != null && data.getData() != null) {
             Uri uri = data.getData();
             final int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION

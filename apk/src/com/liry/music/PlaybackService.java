@@ -150,6 +150,7 @@ public class PlaybackService extends Service {
     public void onCreate() {
         super.onCreate();
         instance = this;
+        AppLog.init(this);
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         player = new MediaPlayer();
         player.setAudioStreamType(AudioManager.STREAM_MUSIC);
@@ -209,6 +210,8 @@ public class PlaybackService extends Service {
             @Override
             public boolean onError(MediaPlayer mp, int what, int extra) {
                 synchronized (PlaybackService.this) {
+                    AppLog.e("Play", "MediaPlayer onError what=" + what + " extra=" + extra
+                            + " uri=" + curUri + " pos=" + position + " retry=" + errorRetries);
                     pendingPlayAfterSeek = false;
                     seeking = false;
                     boolean retry = errorRetries < 1 && !curUri.isEmpty();
@@ -548,6 +551,7 @@ public class PlaybackService extends Service {
         } catch (Exception e) {
             seeking = false;
             playing = false;
+            AppLog.e("Play", "加载失败 " + curUri + " : " + e, e);
             emitState("error");
             return;
         }
@@ -675,15 +679,21 @@ public class PlaybackService extends Service {
                                 synchronized (PlaybackService.this) {
                                     if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
                                         if (playing) {
+                                            AppLog.i("Focus", "LOSS_TRANSIENT 暂停等待恢复");
                                             pauseByFocusLoss = true;
                                             pauseByFocus();
                                         }
                                     } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
-                                        if (playing) duckByFocus();
+                                        if (playing) {
+                                            AppLog.i("Focus", "CAN_DUCK 降音量");
+                                            duckByFocus();
+                                        }
                                     } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+                                        AppLog.i("Focus", "GAIN playing=" + playing + " pauseByFocus=" + pauseByFocusLoss + " ducked=" + ducked);
                                         resumeFromFocus();
                                     } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
                                         // 永久丢失：暂停并释放焦点，不自动恢复
+                                        AppLog.i("Focus", "LOSS 永久丢失");
                                         pauseByFocusLoss = false;
                                         setPlaying(false);
                                         abandonFocus();
@@ -768,7 +778,8 @@ public class PlaybackService extends Service {
                             }
                         }
                     }
-                } catch (Exception ignored) {
+                } catch (Exception e) {
+                    AppLog.w("Meta", "读取标签失败 " + uriAt + ": " + e);
                 } finally {
                     if (r != null) { try { r.release(); } catch (Exception ignored) {} }
                 }
