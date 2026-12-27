@@ -1587,7 +1587,7 @@
     AndroidMusic.insertNext(JSON.stringify({ items: uris.map(function(u, i){
       return { uri: u, title: titles[i] };
     }) }));
-    toast('已设为下一首播放' + (label ? '：' + label : ''));
+    toast('已插入播放列表（下一首播放）' + (label ? '：' + label : ''));
   }
 
   function insertOne(sid) {
@@ -1824,17 +1824,16 @@
   }
 
   function openSongMenu(kind, idx) {
-    // kind: all / pl 用 sid；queueBase / queueUp 队列里是 uri（旧队列）
+    // kind: all / pl 用 sid；queueBase 队列里是 uri
     var sid = '', uri = '';
     if (kind === 'all') { sid = allSongs[idx] && allSongs[idx].sid; uri = sidUri(sid); }
     else if (kind === 'pl') { var p = playlistById(openPlId); if (!p) return; sid = p.sids[idx]; uri = sidUri(sid); }
     else if (kind === 'queueBase') uri = base[idx];
-    else if (kind === 'queueUp') uri = upNext[idx];
-    if (kind === 'queueBase' || kind === 'queueUp') {
+    if (kind === 'queueBase') {
       if (!uri) return;
       sid = sidOfUri(uri) || ('old:' + uri);
     } else if (!sid) return;
-    var missing = kind === 'queueBase' || kind === 'queueUp' ? false : sidIsMissing(sid);
+    var missing = kind === 'queueBase' ? false : sidIsMissing(sid);
     menuCtx = { kind: kind, idx: idx, uri: uri, sid: sid };
     var s = songsBySid[sid];
     var sub = missing ? '文件已失效' : (s ? '本地音乐 · ' + sizeText(s.size) : '本地音乐');
@@ -1845,7 +1844,6 @@
     }
     if (kind === 'pl') rows.push({ icon: 'trash', label: '从歌单移除', act: "doMenu('plRemove')" });
     if (kind === 'queueBase') rows.push({ icon: 'trash', label: '从播放列表移除', act: "doMenu('queueBaseRemove')" });
-    if (kind === 'queueUp') rows.push({ icon: 'trash', label: '取消下一首播放', act: "doMenu('queueUpRemove')" });
     if (kind === 'all' || kind === 'pl') rows.push({ icon: 'batch', label: '批量操作', act: "doMenu('batch')" });
     openSheet('<div class="cv">' + ic('music') + '</div><div class="hinfo"><div class="nm">' + esc(sidName(sid)) +
       '</div><div class="sb">' + esc(sub) + '</div></div>', rows);
@@ -1880,7 +1878,6 @@
       toast('已从歌单移除');
     }
     else if (action === 'queueBaseRemove') cmd('removeBase', c.uri);
-    else if (action === 'queueUpRemove') cmd('removeUpNext', c.uri);
     else if (action === 'batch') {
       if (c.kind === 'pl' || c.kind === 'plMenu' || page === 'pl') startBatch('pl');
       else if (page === 'all') startBatch('all');
@@ -2268,14 +2265,12 @@
     var pair = coverPairFor(artistOf(uri));
     return pair[songIndexInList(uri) % 2];
   }
-  // 相邻歌曲（用于拖动时的预览）：下一首优先插队队列，上一首按 base 顺序
+  // 相邻歌曲（用于拖动时的预览）：直接按当前播放列表（base）的顺序
   function neighborSong(which) {
     if (which === 'next') {
-      if (upNext.length) return upNext[0];
       if (baseIndex >= 0 && base.length > 1) return base[(baseIndex + 1) % base.length];
       return '';
     }
-    if (upNext.length) return '';
     if (baseIndex >= 1 && base.length > 1) return base[baseIndex - 1];
     if (baseIndex === 0 && base.length > 1) return base[base.length - 1];
     return '';
@@ -2701,12 +2696,7 @@
       html += ppItemHtml(lead, base[b], baseTitles[b] || songName(base[b]), active,
         "cmd('playAt','" + b + "')", "cmd('removeBase','" + jsq(base[b]) + "')");
     }
-    for (var u = 0; u < upNext.length; u++) {
-      var activeU = (curUri === upNext[u] && curFromUpNext);
-      html += ppItemHtml('<div class="pp-song-idx">↑</div>', upNext[u], upNextTitles[u] || songName(upNext[u]), activeU,
-        "cmd('playUpNextAt','" + u + "')", "cmd('removeUpNext','" + jsq(upNext[u]) + "')");
-    }
-    if (!base.length && !upNext.length) {
+    if (!base.length) {
       html = '<div class="empty">播放列表是空的<br>在「全部歌曲」或歌单里点一首歌就开始播放</div>';
     }
     list.innerHTML = html;
@@ -2753,7 +2743,6 @@
     if (curUri) {
       sub = '本地音乐';
       if (queueSource) sub += ' · 来自「' + queueSource + '」';
-      if (curFromUpNext) sub += ' · 插队播放中';
       else if (baseIndex >= 0 && base.length) sub += ' · 第 ' + (baseIndex + 1) + ' 首 / 共 ' + base.length + ' 首';
     }
     document.getElementById('nowSub').textContent = sub;

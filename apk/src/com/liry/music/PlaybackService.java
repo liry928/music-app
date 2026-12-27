@@ -37,9 +37,11 @@ import java.util.Random;
  * 前台服务：持有 MediaPlayer、MediaSession 与通知栏控制。
  *
  * 队列模型：
- *   base   —— 当前播放列表（从哪个列表点歌，就把那个列表整个装进来），显示顺序始终保持原顺序
- *   upNext —— 「下一首播放」插队队列，插到当前歌曲后面，一定按插入顺序播放
- * 单曲循环只重复当前歌曲；随机模式只在需要从 base 取歌时随机，插队的歌不受影响。
+ *   base   —— 当前播放列表（从哪个列表点歌，就把那个列表整个装进来），显示顺序始终保持原顺序。
+ *             「下一首播放」= 把歌插进 base：位置在当前播放（或最近播放）那首的后面，
+ *             插进来后它就是播放列表的一员，播完不会消失。
+ *   upNext —— 旧版插队队列，只用于迁移旧状态；新的「下一首播放」不再往里放歌。
+ * 单曲循环只重复当前歌曲；随机模式只在需要从 base 取歌时随机。
  */
 public class PlaybackService extends Service {
 
@@ -93,6 +95,10 @@ public class PlaybackService extends Service {
     private int lastBaseIndex = -1;      // 最近一次播放的 base 下标，随机时用来避免重复
     private boolean curFromUpNext = false;
     private boolean orphan = false;      // 当前歌曲已从 base 移除，但仍继续播完
+    private int orphanAt = -1;           // 当前歌被移除前在 base 里的下标，用来继续「下一首播放」的定位
+    // 随机模式下，刚用「下一首播放」插进来的一段歌仍需按插入顺序连播完，再恢复随机
+    private int seqRunStart = -1;
+    private int seqRunEnd = -1;
     private String curUri = "";
     private String curTitle = "";
     private String mode = MODE_SEQUENCE;
@@ -209,8 +215,6 @@ public class PlaybackService extends Service {
                     try {
                         if (MODE_SINGLE.equals(mode)) {
                             loadCurrent(true, 0);   // 单曲循环：永远重复当前这首
-                        } else if (!upNextUris.isEmpty()) {
-                            playUpNextHead(true);
                         } else {
                             playBaseNext(true);
                         }
@@ -316,6 +320,8 @@ public class PlaybackService extends Service {
                     baseTitles = toList(o.optJSONArray("titles"));
                     upNextUris = new ArrayList<>();
                     upNextTitles = new ArrayList<>();
+                    seqRunStart = -1;
+                    seqRunEnd = -1;
                     mode = o.optString("mode", mode);
                     int idx = o.optInt("index", 0);
                     boolean autoPlay = o.optBoolean("autoPlay", true);
@@ -336,28 +342,19 @@ public class PlaybackService extends Service {
                 try {
                     JSONObject o = new JSONObject(arg);
                     JSONArray items = o.optJSONArray("items");
-                    int n = 0;
+                    List<String> us = new ArrayList<>();
+                    List<String> ts = new ArrayList<>();
                     if (items != null) {
                         for (int i = 0; i < items.length(); i++) {
                             JSONObject it = items.optJSONObject(i);
                             if (it == null) continue;
                             String u = it.optString("uri", "");
                             if (u.isEmpty()) continue;
-                            upNextUris.add(u);
-                            upNextTitles.add(it.optString("title", ""));
-                            n++;
+                            us.add(u);
+                            ts.add(it.optString("title", ""));
                         }
                     }
-                    if (n > 0) {
-                        if (curUri.isEmpty()) {
-                            // 当前没有在播的歌：直接播插队的第一首
-                            if (!upNextUris.isEmpty()) playUpNextHead(true);
-                            else if (!baseUris.isEmpty()) playBaseNext(true);
-                        } else {
-                            // 不重载播放器，音乐继续播
-                            emitState("queue");
-                        }
-                    }
+                    if (!us.isEmpty()) insertAfterCurrent(us, ts);
                 } catch (Exception e) {
                     emitState("error");
                 }
@@ -381,8 +378,11 @@ public class PlaybackService extends Service {
                 baseNext = 0;
                 baseNextRandom = false;
                 lastBaseIndex = -1;
+                seqRunStart = -1;
+                seqRunEnd = -1;
                 if (!curUri.isEmpty()) {
                     orphan = true;
+                    orphanAt = -1;
                     curFromUpNext = false;
                 }
                 emitState("queue");
@@ -429,11 +429,25 @@ public class PlaybackService extends Service {
             return;
         }
         if (MODE_SHUFFLE.equals(mode)) {
-            baseNextRandom = true;
-            baseNext = idx;
+            if (seqRunStart >= 0 && idx >= seqRunStart - 1 && idx < seqRunEnd - 1) {
+                // 还有「下一首播放」插进来的歌没播完（或正停在插队段前面那首）：先按插入顺序连播
+                baseNextRandom = false;
+                baseNext = idx + 1;
+            } else {
+                // 插队的一段已播完（或不在这一段里）：回到随机
+                seqRunStart = -1;
+                seqRunEnd = -1;
+                baseNextRandom = true;
+                baseNext = idx;
+            }
         } else {
             baseNextRandom = false;
             baseNext = (idx + 1) % baseUris.size();
+            // 顺序模式里插队段播完或已经离开它，就清掉记录，免得之后切随机时误用旧区间
+            if (seqRunStart >= 0 && (idx < seqRunStart - 1 || idx >= seqRunEnd - 1)) {
+                seqRunStart = -1;
+                seqRunEnd = -1;
+            }
         }
     }
 
@@ -443,6 +457,7 @@ public class PlaybackService extends Service {
         lastBaseIndex = idx;
         curFromUpNext = false;
         orphan = false;
+        orphanAt = -1;
         curUri = baseUris.get(idx);
         curTitle = baseTitles.get(idx);
         computeBaseNext(idx);
@@ -492,11 +507,65 @@ public class PlaybackService extends Service {
         playBase(idx, autoPlay);
     }
 
+    /**
+     * 「下一首播放」：把歌曲插进当前播放列表（base），位置在当前播放那首的后面；
+     * 没有可用的当前下标时放到最近播放那首的后面（都没有就放最前）。
+     * 插进去的歌就是 base 的成员，播完不会消失。
+     * 插完把 baseNext 指到这批的第一首：顺序模式本来就在那儿；随机模式也先连播这一段，之后恢复随机。
+     * @return 插入起始下标；没插入返回 -1
+     */
+    private int insertAfterCurrent(List<String> us, List<String> ts) {
+        if (us == null || us.isEmpty()) return -1;
+        int at;
+        if (baseIndex >= 0 && baseIndex < baseUris.size()) {
+            at = baseIndex + 1;
+        } else if (orphan && orphanAt >= 0) {
+            at = orphanAt;   // 当前歌已被移出列表：插入它原来的位置，也就是下一首之前
+        } else if (lastBaseIndex >= 0 && lastBaseIndex < baseUris.size()) {
+            at = lastBaseIndex + 1;
+        } else {
+            at = 0;
+        }
+        if (at < 0) at = 0;
+        if (at > baseUris.size()) at = baseUris.size();
+        int count = us.size();
+        baseUris.addAll(at, us);
+        while (baseTitles.size() < baseUris.size()) baseTitles.add("");
+        baseTitles.addAll(at, ts);
+        if (baseTitles.size() > baseUris.size()) baseTitles.subList(baseUris.size(), baseTitles.size()).clear();
+        if (at <= lastBaseIndex) lastBaseIndex += count;
+        if (at < orphanAt) orphanAt += count;
+        // 连续插入时把新旧两段并成一个连续区间，保证仍按插入先后连播
+        int runStart = at, runEnd = at + count;
+        if (seqRunStart >= 0) {
+            int oldStart = seqRunStart, oldEnd = seqRunEnd;
+            if (at <= oldStart) {
+                oldStart += count; oldEnd += count;        // 插到这段前面：整段后移
+                runStart = at; runEnd = oldEnd;
+            } else if (at <= oldEnd) {
+                oldEnd += count;                           // 插到这段里/紧邻后面：并成一段
+                runStart = oldStart; runEnd = oldEnd;
+            } else {
+                runStart = at; runEnd = at + count;        // 旧的一段已经走过：从新位置重新算
+            }
+        }
+        seqRunStart = runStart;
+        seqRunEnd = runEnd;
+        baseNext = at;
+        baseNextRandom = false;
+        if (curUri.isEmpty()) {
+            playBase(at, true);   // 当前没在播：直接放这批的第一首
+            return at;
+        }
+        emitState("queue");       // 不重载播放器，音乐继续播
+        return at;
+    }
+
     private void next() {
-        if (!upNextUris.isEmpty()) {
-            playUpNextHead(true);
-        } else if (!baseUris.isEmpty()) {
+        if (!baseUris.isEmpty()) {
             playBaseNext(true);
+        } else if (!upNextUris.isEmpty()) {
+            playUpNextHead(true);
         } else {
             finishQueue();
         }
@@ -523,15 +592,23 @@ public class PlaybackService extends Service {
         if (idx < baseTitles.size()) baseTitles.remove(idx);
         if (!curFromUpNext && idx == baseIndex) {
             orphan = true;      // 正在播的歌被移出列表：播完再走
+            orphanAt = idx;
             baseIndex = -1;
         } else if (idx < baseIndex) {
             baseIndex--;
         }
         if (idx < lastBaseIndex) lastBaseIndex--;
         else if (idx == lastBaseIndex) lastBaseIndex = -1;
+        if (idx < orphanAt) orphanAt--;
         if (!baseNextRandom) {
             if (idx < baseNext) baseNext--;
             if (baseNext >= baseUris.size()) baseNext = 0;
+        }
+        if (seqRunStart >= 0) {
+            if (idx < seqRunStart) { seqRunStart--; seqRunEnd--; }
+            else if (idx < seqRunEnd) seqRunEnd--;
+            if (seqRunEnd <= seqRunStart) { seqRunStart = -1; seqRunEnd = -1; }
+            else if (baseNext >= baseUris.size()) baseNext = 0;
         }
         emitState("queue");
     }
@@ -604,6 +681,9 @@ public class PlaybackService extends Service {
         baseIndex = -1;
         curFromUpNext = false;
         orphan = false;
+        orphanAt = -1;
+        seqRunStart = -1;
+        seqRunEnd = -1;
         curUri = "";
         curTitle = "";
         position = 0;
@@ -703,8 +783,8 @@ public class PlaybackService extends Service {
 
     private void setPlaying(boolean want) {
         if (curUri.isEmpty()) {
-            if (!upNextUris.isEmpty()) playUpNextHead(want);
-            else if (!baseUris.isEmpty()) playBaseNext(want);
+            if (!baseUris.isEmpty()) playBaseNext(want);
+            else if (!upNextUris.isEmpty()) playUpNextHead(want);
             return;
         }
         if (want) {
@@ -1058,8 +1138,11 @@ public class PlaybackService extends Service {
             o.put("baseNext", baseNext);
             o.put("baseNextRandom", baseNextRandom);
             o.put("lastBaseIndex", lastBaseIndex);
+            o.put("seqRunStart", seqRunStart);
+            o.put("seqRunEnd", seqRunEnd);
             o.put("curFromUpNext", curFromUpNext);
             o.put("orphan", orphan);
+            o.put("orphanAt", orphanAt);
             o.put("curUri", curUri);
             o.put("curTitle", curTitle);
             o.put("mode", mode);
@@ -1206,10 +1289,53 @@ public class PlaybackService extends Service {
             lastBaseIndex = o.optInt("lastBaseIndex", -1);
             curFromUpNext = o.optBoolean("curFromUpNext", false);
             orphan = o.optBoolean("orphan", false);
+            orphanAt = o.optInt("orphanAt", -1);
             curUri = o.optString("curUri", "");
             curTitle = o.optString("curTitle", "");
             mode = o.optString("mode", MODE_SEQUENCE);
             int pos = o.optInt("position", 0);
+            seqRunStart = o.optInt("seqRunStart", -1);
+            seqRunEnd = o.optInt("seqRunEnd", -1);
+            if (seqRunStart < 0 || seqRunEnd <= seqRunStart || seqRunEnd > baseUris.size()) {
+                seqRunStart = -1;
+                seqRunEnd = -1;
+            }
+            // 旧版把「下一首播放」的歌放在 upNext 里，播完就没了；现在并入 base（当前播放列表）。
+            // 旧状态里正在播的是 upNext 的歌：先把它放回 base 的当前位置。
+            if (curFromUpNext) {
+                int at = -1;
+                if (!curUri.isEmpty()) {
+                    at = baseUris.indexOf(curUri);
+                    if (at < 0) {
+                        at = lastBaseIndex + 1;
+                        if (at < 0) at = 0;
+                        if (at > baseUris.size()) at = baseUris.size();
+                        baseUris.add(at, curUri);
+                        while (baseTitles.size() < baseUris.size()) baseTitles.add("");
+                        baseTitles.add(at, curTitle);
+                    }
+                }
+                if (at >= 0) { baseIndex = at; lastBaseIndex = at; }
+                curFromUpNext = false;
+                orphan = false;
+            }
+            // 再把旧 upNext 队列接到当前播放那首后面，并让它们就是 base 的一部分。
+            if (!upNextUris.isEmpty()) {
+                int at = (baseIndex >= 0 ? baseIndex : lastBaseIndex) + 1;
+                if (at < 0) at = 0;
+                if (at > baseUris.size()) at = baseUris.size();
+                baseUris.addAll(at, upNextUris);
+                while (baseTitles.size() < baseUris.size()) baseTitles.add("");
+                baseTitles.addAll(at, upNextTitles);
+                while (baseTitles.size() < baseUris.size()) baseTitles.add("");
+                if (baseTitles.size() > baseUris.size()) baseTitles.subList(baseUris.size(), baseTitles.size()).clear();
+                seqRunStart = at;
+                seqRunEnd = at + upNextUris.size();
+                upNextUris = new ArrayList<>();
+                upNextTitles = new ArrayList<>();
+                baseNext = at;
+                baseNextRandom = false;
+            }
             if (!curUri.isEmpty()) {
                 loadCurrent(false, pos);   // 恢复为暂停状态，等用户点播放
             } else {
