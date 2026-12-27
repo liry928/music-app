@@ -1073,7 +1073,7 @@ public class PlaybackService extends Service {
     // ==================== 播放统计埋点 ====================
 
     // 每 500ms tick 时累加实际播放时长；累计达到该曲时长 40% 才记一次播放
-    private void accumulatePlayTime() {
+    private synchronized void accumulatePlayTime() {
         try {
             if (player == null || loadBusy || !player.isPlaying() || curUri.isEmpty() || duration <= 0) {
                 lastTickAt = 0;
@@ -1153,6 +1153,19 @@ public class PlaybackService extends Service {
             sp.edit().putString(PREF_STATS, o.toString()).apply();
             statsDirty = false;
         } catch (Exception ignored) {
+        }
+    }
+
+    // 全部歌曲累计听歌毫秒数（内存实时值；服务未运行返回 -1，由调用方读已落盘数据）
+    public static long getTotalListenMs() {
+        PlaybackService svc = instance;
+        if (svc == null) return -1L;
+        synchronized (svc) {
+            long total = 0;
+            for (long[] v : svc.playStats.values()) {
+                if (v != null && v[0] > 0) total += v[0];
+            }
+            return total;
         }
     }
 

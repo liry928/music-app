@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
 
     private static final int REQ_PICK_DIR = 1001;
     private static final int REQ_PICK_COVER = 1002;
+    private static final int REQ_PICK_PLCOVER = 1003;
     private static final String REPO_API = "https://api.github.com/repos/liry928/music-app/releases/latest";
     private static final String REPO_ATOM = "https://github.com/liry928/music-app/releases.atom";
     private static final String REPO_DOWNLOAD_BASE = "https://github.com/liry928/music-app/releases/download/";
@@ -74,6 +75,7 @@ public class MainActivity extends Activity {
     private AlertDialog updateDialog = null;
     private String pendingCoverArtist = null;
     private int pendingCoverSlot = 0;
+    private String pendingPlaylistCoverId = null;
 
     private static final List<String> AUDIO_EXT = Arrays.asList(
             ".m4a", ".mp3", ".flac", ".wav", ".ogg", ".aac", ".opus", ".wma", ".aiff", ".m4b");
@@ -741,6 +743,30 @@ public class MainActivity extends Activity {
             return prefs.getString("dir_name", "");
         }
 
+        /** 全部歌曲累计听歌毫秒数（个人主页显示用）。服务在跑取内存里的实时值，否则读已落盘的。 */
+        @JavascriptInterface
+        public String getListenMs() {
+            long total = 0;
+            try {
+                if (PlaybackService.isRunning()) {
+                    long live = PlaybackService.getTotalListenMs();
+                    if (live >= 0) return String.valueOf(live);
+                }
+                String s = prefs.getString("play_stats", "");
+                if (s != null && !s.isEmpty()) {
+                    JSONObject stats = new JSONObject(s);
+                    java.util.Iterator<String> it = stats.keys();
+                    while (it.hasNext()) {
+                        JSONObject v = stats.optJSONObject(it.next());
+                        if (v != null) total += Math.max(0L, v.optLong("ms", 0L));
+                    }
+                }
+            } catch (Exception e) {
+                AppLog.e("Stats", "读取听歌时长失败: " + e, e);
+            }
+            return String.valueOf(total);
+        }
+
         @JavascriptInterface
         public String scanDir() {
             try {
@@ -990,6 +1016,58 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {}
             return loadArtistCoversJson(true);
         }
+
+        @JavascriptInterface
+        public String getPlaylistCovers() {
+            try {
+                JSONObject map = readPlaylistCoverMap();
+                JSONObject out = new JSONObject();
+                java.util.Iterator<String> it = map.keys();
+                while (it.hasNext()) {
+                    String id = it.next();
+                    String fn = map.optString(id, "");
+                    if (fn.isEmpty() || fn.contains("/") || fn.contains("..")) continue;
+                    File f = new File(coverDir(), fn);
+                    if (!f.exists() || f.length() == 0) continue;
+                    out.put(id, dataUriOf(f, "image/jpeg"));
+                }
+                return out.toString();
+            } catch (Exception e) {
+                AppLog.e("Cover", "读取歌单封面失败: " + e, e);
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
+        public void pickPlaylistCover(final String id) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    pendingPlaylistCoverId = id == null ? "" : id;
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.setType("image/*");
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    try { startActivityForResult(i, REQ_PICK_PLCOVER); }
+                    catch (Exception e) { AppLog.e("Cover", "选择歌单封面失败: " + e, e); toast("无法选择图片"); }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void shareText(final String text, final String subject) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent i = new Intent(Intent.ACTION_SEND);
+                        i.setType("text/plain");
+                        i.putExtra(Intent.EXTRA_TEXT, text == null ? "" : text);
+                        i.putExtra(Intent.EXTRA_SUBJECT, subject == null ? "" : subject);
+                        startActivity(Intent.createChooser(i, "分享歌单"));
+                    } catch (Exception e) { toast("无法分享"); }
+                }
+            });
+        }
     }
 
     // ==================== 歌手封面 ====================
@@ -1088,7 +1166,9 @@ public class MainActivity extends Activity {
         }
     }
 
-    private String dataUriOf(File f) {
+    private String dataUriOf(File f) { return dataUriOf(f, "image/webp"); }
+
+    private String dataUriOf(File f, String mime) {
         FileInputStream in = null;
         try {
             in = new FileInputStream(f);
@@ -1096,7 +1176,7 @@ public class MainActivity extends Activity {
             byte[] buf = new byte[16384];
             int n;
             while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-            return "data:image/webp;base64," + android.util.Base64.encodeToString(
+            return "data:" + (mime == null ? "image/webp" : mime) + ";base64," + android.util.Base64.encodeToString(
                     bos.toByteArray(), android.util.Base64.NO_WRAP);
         } catch (Exception e) {
             return "";
@@ -1233,6 +1313,66 @@ public class MainActivity extends Activity {
         }
     }
 
+    private JSONObject readPlaylistCoverMap() {
+        try {
+            String s = prefs.getString("playlist_covers", "{}");
+            return new JSONObject(s == null ? "{}" : s);
+        } catch (Exception e) {
+            return new JSONObject();
+        }
+    }
+
+    private void writePlaylistCoverMap(JSONObject map) {
+        prefs.edit().putString("playlist_covers", map.toString()).apply();
+    }
+
+    private void savePlaylistCover(Uri uri) {
+        final String id = pendingPlaylistCoverId;
+        pendingPlaylistCoverId = null;
+        if (id == null || id.isEmpty()) return;
+        InputStream in = null;
+        FileOutputStream out = null;
+        try {
+            File dir = coverDir();
+            if (!dir.exists()) dir.mkdirs();
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inJustDecodeBounds = true;
+            in = getContentResolver().openInputStream(uri);
+            BitmapFactory.decodeStream(in, null, opts);
+            if (in != null) { in.close(); in = null; }
+            int sample = 1;
+            if (opts.outWidth > 0) {
+                while (opts.outWidth / (sample * 2) >= 500 && opts.outHeight / (sample * 2) >= 500) sample *= 2;
+            }
+            BitmapFactory.Options dec = new BitmapFactory.Options();
+            dec.inSampleSize = sample;
+            in = getContentResolver().openInputStream(uri);
+            Bitmap bmp = BitmapFactory.decodeStream(in, null, dec);
+            if (in != null) { in.close(); in = null; }
+            if (bmp == null) { toast("无法读取图片"); return; }
+            Bitmap small = scaleCover(bmp);
+            if (small != bmp) bmp.recycle();
+            String fn = "p_" + System.currentTimeMillis() + ".jpg";
+            File f = new File(dir, fn);
+            out = new FileOutputStream(f);
+            small.compress(Bitmap.CompressFormat.JPEG, 88, out);
+            out.close(); out = null;
+            small.recycle();
+            JSONObject map = readPlaylistCoverMap();
+            deleteCoverFile(map.optString(id, ""));
+            map.put(id, fn);
+            writePlaylistCoverMap(map);
+            AppLog.i("Cover", "已保存歌单封面 " + id);
+            webView.evaluateJavascript("window.__onPlaylistCoversChanged && window.__onPlaylistCoversChanged();", null);
+        } catch (Exception e) {
+            AppLog.e("Cover", "保存歌单封面失败: " + e, e);
+            toast("保存封面失败");
+        } finally {
+            try { if (in != null) in.close(); } catch (Exception ignored) {}
+            try { if (out != null) out.close(); } catch (Exception ignored) {}
+        }
+    }
+
     private String readArtist(String uri) {
         if (uri == null || uri.isEmpty()) return "未知歌手";
         MediaMetadataRetriever r = null;
@@ -1262,6 +1402,10 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_PICK_COVER && resultCode == RESULT_OK && data != null && data.getData() != null) {
             saveArtistCover(data.getData());
+            return;
+        }
+        if (requestCode == REQ_PICK_PLCOVER && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            savePlaylistCover(data.getData());
             return;
         }
         if (requestCode == REQ_PICK_DIR && resultCode == RESULT_OK && data != null && data.getData() != null) {
