@@ -115,7 +115,7 @@
   .ac-row { display: flex; align-items: center; gap: 12px; padding: 10px 18px; }
   .ac-name { flex: 1; font-size: 15px; color: #1a1a1c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ac-pair { display: flex; gap: 10px; flex-shrink: 0; }
-  .ac-slot { width: 58px; height: 58px; border-radius: 12px; border: 1px dashed #c7c7cc; background: #fff;
+  .ac-slot { width: 58px; height: 58px; border-radius: 50%; border: 1px dashed #c7c7cc; background: #fff;
              overflow: hidden; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center;
              font-size: 11px; color: #8e8e93; }
   .ac-slot img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -313,6 +313,10 @@
                opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 62%;
                overflow: hidden; text-overflow: ellipsis; }
   .nav.show .nav-title { opacity: 1; }
+  .nav-more { margin-left: auto; width: 40px; height: 40px; border: none; background: transparent; color: #1a1a1a;
+              display: none; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+  .nav-more svg { width: 22px; height: 22px; }
+  .page.batch .nav-more, .page.searching .nav-more { display: none !important; }
 
   .toolbar { position: sticky; top: calc(52px + env(safe-area-inset-top)); z-index: 19;
              display: flex; align-items: center; gap: 14px; margin-top: 20px;
@@ -492,6 +496,9 @@
       </svg>
     </button>
     <div class="nav-title" id="navTitle"></div>
+    <button class="nav-more" id="navMore" onclick="openPlaylistMenu()" aria-label="歌单菜单">
+      <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2.3"/><circle cx="12" cy="12" r="2.3"/><circle cx="19" cy="12" r="2.3"/></svg>
+    </button>
   </header>
 
   <section class="pl-hero">
@@ -499,7 +506,7 @@
       <div class="cover-card layer-back"></div>
       <div class="cover-card layer-middle"></div>
       <img class="cover-card main" id="bigCover" src="cover_s.jpg" alt="歌单封面">
-      <span class="cover-edit" aria-label="歌单信息" onclick="event.stopPropagation();openPlInfo()">
+      <span class="cover-edit" aria-label="更换歌单封面" onclick="event.stopPropagation();pickPlCover()">
         <svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
           <circle cx="100" cy="100" r="85" fill="rgba(80,84,92,.55)"/>
           <circle cx="100" cy="100" r="75" fill="none" stroke="#f7f7f9" stroke-width="8"/>
@@ -527,13 +534,9 @@
   </section>
 
   <div class="toolbar">
-    <button class="play-pill" id="btnPlayPill" onclick="playCurrentList()" aria-label="播放/暂停">
-      <svg id="pillPlay" viewBox="0 0 24 24" fill="currentColor" style="display:none">
+    <button class="play-pill" id="btnPlayPill" onclick="playCurrentList()" aria-label="播放">
+      <svg viewBox="0 0 24 24" fill="currentColor">
         <path d="M9.2 7.4c0-.8.9-1.3 1.6-.9l6.1 3.8c.7.4.7 1.4 0 1.8l-6.1 3.8c-.7.4-1.6-.1-1.6-.9z"/>
-      </svg>
-      <svg id="pillPause" viewBox="0 0 24 24" fill="currentColor">
-        <rect x="7.2" y="6" width="3.4" height="12" rx="1.7"/>
-        <rect x="13.4" y="6" width="3.4" height="12" rx="1.7"/>
       </svg>
     </button>
     <span class="count" id="plCount"></span>
@@ -1418,6 +1421,8 @@
   function renderListPage() {
     if (page !== 'all' && page !== 'pl') return;
     if (page === 'pl' && !playlistById(openPlId)) { openPlId = null; showPage('home'); return; }
+    var nm = document.getElementById('navMore');
+    if (nm) nm.style.display = page === 'pl' ? 'flex' : 'none';
     renderHero();
     renderRows();
     updateBatchCnt();
@@ -1510,23 +1515,22 @@
   }
   function downloadPlaylist() { toast('歌曲已在本机，无需下载'); }
   function playCurrentList() {
+    var sids = currentListSids();
+    if (!sids.length) { toast(page === 'all' ? '还没有读取到歌曲' : '这个歌单还是空的'); return; }
     var csid = curUri ? sidOfUri(curUri) : '';
-    if (csid && currentListSids().indexOf(csid) >= 0) { cmd('playPause', ''); return; }
-    if (page === 'all') {
-      for (var i = 0; i < allSongs.length; i++) {
-        if (!allSongs[i].missing) { playFromAll(allSongs[i].sid); return; }
-      }
-      toast('还没有读取到歌曲');
+    // 当前放的歌就在这个列表里：暂停状态则继续播；已经在播就不再重复触发
+    if (csid && sids.indexOf(csid) >= 0) {
+      if (!playing) cmd('playPause', '');
       return;
     }
-    if (page === 'pl') {
-      var p = playlistById(openPlId);
-      if (!p) return;
-      for (var k = 0; k < p.sids.length; k++) {
-        if (!sidIsMissing(p.sids[k])) { playFromPlaylist(p.id, p.sids[k]); return; }
-      }
-      toast('这个歌单里的歌曲都已失效');
+    // 当前放的歌不属于这个列表：从本列表第一首可用的歌开始
+    for (var i = 0; i < sids.length; i++) {
+      if (sidIsMissing(sids[i])) continue;
+      if (page === 'pl') playFromPlaylist(openPlId, sids[i]);
+      else playFromAll(sids[i]);
+      return;
     }
+    toast(page === 'all' ? '还没有读取到歌曲' : '这个歌单里的歌曲都已失效');
   }
   function enterBatch() {
     if (page === 'all' || page === 'pl') startBatch(page === 'all' ? 'all' : 'pl');
@@ -1847,10 +1851,6 @@
       '</div><div class="sb">' + esc(sub) + '</div></div>', rows);
   }
 
-  function openPlInfo() {
-    if (page === 'all') { toast('全部歌曲：目录内所有音频，不支持改名或删除'); return; }
-    openPlaylistMenu();
-  }
   function openPlaylistMenu() {
     var p = playlistById(openPlId);
     if (!p) return;
@@ -1928,12 +1928,6 @@
       if (AndroidMusic.getArtistCovers) {
         var raw = AndroidMusic.getArtistCovers();
         var m = JSON.parse(raw || '{}');
-        // warma 默认两张内置封面
-        if (!m.warma) m.warma = { c1: 'cover_c.webp', c2: 'cover2_c.webp' };
-        else {
-          if (!m.warma.c1) m.warma.c1 = 'cover_c.webp';
-          if (!m.warma.c2) m.warma.c2 = 'cover2_c.webp';
-        }
         artistCovers = m;
       }
     } catch(e) { /* 用默认表 */ }
@@ -1962,7 +1956,7 @@
   }
   function renderArtistCoverSheet(scrollTop) {
     var h = '<div class="hd"><div class="cv">' + ic('music') + '</div><div class="hinfo">' +
-      '<div class="nm">歌手封面</div><div class="sb">每首歌手可设置两张，按歌曲顺序交替</div></div></div>';
+      '<div class="nm">歌手封面</div><div class="sb">每首歌手可设置两张，按歌曲顺序交替；图片居中裁成方形，以圆形显示</div></div></div>';
     var arts = knownArtists();
     for (var i = 0; i < arts.length; i++) {
       var a = arts[i];
@@ -1997,7 +1991,6 @@
           if (AndroidMusic.addArtistCoverName) {
             var raw = AndroidMusic.addArtistCoverName(name);
             var m = JSON.parse(raw || '{}');
-            if (!m.warma) m.warma = { c1: 'cover_c.webp', c2: 'cover2_c.webp' };
             artistCovers = m;
           } else {
             artistCovers[name] = artistCovers[name] || { c1: '', c2: '' };
@@ -2220,7 +2213,7 @@
   var coverSeq = 0;            // 每次切歌动画的序号，旧回调不能影响新一次
   var coverReboundTimer = 0;
   // 歌手封面表：artist -> { c1, c2 }；值为 data URI 或 assets 内文件名
-  var artistCovers = { 'warma': { c1: 'cover_c.webp', c2: 'cover2_c.webp' } };
+  var artistCovers = {};
   // 歌曲自带封面：sid:size -> data URI（空串表示确认没有）；优先级高于歌手封面与默认封面
   var embeddedCovers = {};
   var embeddedPending = {};
@@ -2766,9 +2759,6 @@
     document.getElementById('nowSub').textContent = sub;
     var pb = document.getElementById('playBtn');
     if (pb) pb.innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
-    var pillPlay = document.getElementById('pillPlay'), pillPause = document.getElementById('pillPause');
-    if (pillPlay) pillPlay.style.display = playing ? 'none' : 'block';
-    if (pillPause) pillPause.style.display = playing ? 'block' : 'none';
     updateMiniFab();
     if (playerOpen) renderPlayer();
   }
