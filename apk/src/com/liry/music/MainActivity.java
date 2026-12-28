@@ -1019,6 +1019,26 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String getPlaylistCoverRels() {
+            return readJsonMap(BackupStore.PREF_PL_COVER_REL).toString();
+        }
+
+        @JavascriptInterface
+        public String getArtistCoverRels() {
+            return readJsonMap(BackupStore.PREF_ARTIST_COVER_REL).toString();
+        }
+
+        @JavascriptInterface
+        public String getPlaylistCoverFocus() {
+            return playlistCoverFocusJson();
+        }
+
+        @JavascriptInterface
+        public String getArtistCoverFocus() {
+            return artistCoverFocusJson();
+        }
+
+        @JavascriptInterface
         public String getPlaylistCovers() {
             try {
                 JSONObject out = new JSONObject();
@@ -1081,6 +1101,12 @@ public class MainActivity extends Activity {
             return BackupStore.listImages(MainActivity.this).toString();
         }
 
+        /** 封面编辑用预览：图片缩小到最长边 1200 后返回 JPEG data URI，找不到返回 ""。 */
+        @JavascriptInterface
+        public String imagePreview(String rel) {
+            return coverPreviewDataUri(rel);
+        }
+
         @JavascriptInterface
         public String setPlaylistCoverRel(String id, String rel) {
             return savePlaylistCoverRel(id, rel);
@@ -1089,6 +1115,17 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String setArtistCoverRel(String artist, int slot, String rel) {
             return saveArtistCoverRel(artist, slot, rel);
+        }
+
+        /** 封面焦点位置：0-100（中点为 50），空串或 "50,50" 表示居中。 */
+        @JavascriptInterface
+        public String setArtistCoverFocus(String artist, int slot, String fx, String fy) {
+            return saveArtistCoverFocus(artist, slot, fx, fy);
+        }
+
+        @JavascriptInterface
+        public String setPlaylistCoverFocus(String id, String fx, String fy) {
+            return savePlaylistCoverFocus(id, fx, fy);
         }
 
         @JavascriptInterface
@@ -1156,6 +1193,50 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 相对路径图片 → 缩小后 JPEG data URI（给封面拖动编辑层预览用）。 */
+    private String coverPreviewDataUri(String rel) {
+        InputStream in = null;
+        try {
+            Uri u = SongLibrary.get(this).documentUriForRel(rel);
+            if (u == null) return "";
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            in = getContentResolver().openInputStream(u);
+            BitmapFactory.decodeStream(in, null, bounds);
+            try { if (in != null) in.close(); } catch (Exception ignored) {}
+            in = null;
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return "";
+            int sample = 1;
+            while (bounds.outWidth / (sample * 2) >= 1200 && bounds.outHeight / (sample * 2) >= 1200) sample *= 2;
+            BitmapFactory.Options dec = new BitmapFactory.Options();
+            dec.inSampleSize = sample;
+            in = getContentResolver().openInputStream(u);
+            Bitmap bmp = BitmapFactory.decodeStream(in, null, dec);
+            try { if (in != null) in.close(); } catch (Exception ignored) {}
+            in = null;
+            if (bmp == null) return "";
+            int w = bmp.getWidth(), h = bmp.getHeight();
+            int max = Math.max(w, h);
+            Bitmap out = bmp;
+            if (max > 1200) {
+                float k = 1200f / max;
+                out = Bitmap.createScaledBitmap(bmp, Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)), true);
+                if (out != bmp) bmp.recycle();
+            }
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            out.compress(Bitmap.CompressFormat.JPEG, 86, bos);
+            if (out != bmp) out.recycle(); else bmp.recycle();
+            byte[] bytes = bos.toByteArray();
+            if (bytes.length == 0) return "";
+            return "data:image/jpeg;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP);
+        } catch (Exception e) {
+            AppLog.w("Cover", "读封面预览失败 " + rel + ": " + e);
+            return "";
+        } finally {
+            try { if (in != null) in.close(); } catch (Exception ignored) {}
+        }
+    }
+
     /** 歌单封面改用音频文件夹里的图片：只记相对路径。 */
     private String savePlaylistCoverRel(String id, String rel) {
         if (id == null || id.isEmpty() || rel == null || rel.isEmpty()) return "";
@@ -1203,6 +1284,65 @@ public class MainActivity extends Activity {
             AppLog.e("Cover", "保存歌手封面路径失败: " + e, e);
             return "";
         }
+    }
+
+    /** 百分比数值规整到 0-100；非法返回 ""。 */
+    private String clampPct(String v) {
+        try {
+            double d = Double.parseDouble(v == null ? "" : v.trim());
+            if (Double.isNaN(d)) return "";
+            if (d < 0) d = 0;
+            if (d > 100) d = 100;
+            return String.format(Locale.US, "%.1f", d);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 歌手封面焦点：存在 artist_cover_focus 的 {artist:{c1:"x,y",c2:"x,y"}} 里。 */
+    private String saveArtistCoverFocus(String artist, int slot, String fx, String fy) {
+        if (artist == null || artist.isEmpty() || slot < 1 || slot > 2) return "";
+        String x = clampPct(fx), y = clampPct(fy);
+        if (x.isEmpty() || y.isEmpty()) return "";
+        try {
+            JSONObject map = readJsonMap("artist_cover_focus");
+            JSONObject v = map.optJSONObject(artist);
+            if (v == null) { v = new JSONObject(); map.put(artist, v); }
+            v.put("c" + slot, x + "," + y);
+            prefs.edit().putString("artist_cover_focus", map.toString()).apply();
+            BackupStore.scheduleWrite(this);
+            return "1";
+        } catch (Exception e) {
+            AppLog.e("Cover", "保存歌手封面焦点失败: " + e, e);
+            return "";
+        }
+    }
+
+    /** 歌单封面焦点（含 all）：{id:"x,y"}。 */
+    private String savePlaylistCoverFocus(String id, String fx, String fy) {
+        if (id == null || id.isEmpty()) return "";
+        String x = clampPct(fx), y = clampPct(fy);
+        if (x.isEmpty() || y.isEmpty()) return "";
+        try {
+            JSONObject map = readJsonMap("playlist_cover_focus");
+            map.put(id, x + "," + y);
+            prefs.edit().putString("playlist_cover_focus", map.toString()).apply();
+            BackupStore.scheduleWrite(this);
+            return "1";
+        } catch (Exception e) {
+            AppLog.e("Cover", "保存歌单封面焦点失败: " + e, e);
+            return "";
+        }
+    }
+
+    /** 歌单封面焦点表（含 all）：{id:"x,y"} */
+    private String playlistCoverFocusJson() {
+        return readJsonMap("playlist_cover_focus").toString();
+    }
+
+    /** 歌手封面焦点表：{artist:{c1:"x,y",c2:"x,y"}} */
+    private String artistCoverFocusJson() {
+        return readJsonMap("artist_cover_focus").toString();
     }
 
     private JSONObject readCoverMap() {

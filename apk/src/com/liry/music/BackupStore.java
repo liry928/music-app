@@ -94,6 +94,9 @@ class BackupStore {
             JSONObject rels;
             try { rels = new JSONObject(sp.getString(PREF_PL_COVER_REL, "{}")); } catch (Exception e) { rels = new JSONObject(); }
             out.put("allCover", rels.optString("all", ""));
+            JSONObject plFoc;
+            try { plFoc = new JSONObject(sp.getString("playlist_cover_focus", "{}")); } catch (Exception e) { plFoc = new JSONObject(); }
+            out.put("allCoverFocus", plFoc.optString("all", ""));
 
             JSONArray pls = ui.optJSONArray("playlists");
             JSONArray bpls = new JSONArray();
@@ -107,6 +110,8 @@ class BackupStore {
                     bp.put("fav", "fav".equals(id));
                     String cover = rels.optString(id, "");
                     if (!cover.isEmpty()) bp.put("cover", cover);
+                    String foc = plFoc.optString(id, "");
+                    if (!cover.isEmpty() && !foc.isEmpty()) bp.put("coverFocus", foc);
                     JSONArray sids = p.optJSONArray("sids");
                     JSONArray songs = new JSONArray();
                     if (sids != null) {
@@ -124,6 +129,9 @@ class BackupStore {
             JSONObject art;
             try { art = new JSONObject(sp.getString(PREF_ARTIST_COVER_REL, "{}")); } catch (Exception e) { art = new JSONObject(); }
             out.put("artistCovers", art);
+            JSONObject artFoc;
+            try { artFoc = new JSONObject(sp.getString("artist_cover_focus", "{}")); } catch (Exception e) { artFoc = new JSONObject(); }
+            out.put("artistCoverFocus", artFoc);
 
             JSONObject stats;
             try { stats = new JSONObject(sp.getString(PlaybackService.PREF_STATS, "{}")); } catch (Exception e) { stats = new JSONObject(); }
@@ -203,6 +211,7 @@ class BackupStore {
             JSONArray bpls = b.optJSONArray("playlists");
             JSONArray newPls = new JSONArray();
             JSONObject plRels = new JSONObject();
+            JSONObject plFoc = new JSONObject();
             int songCount = 0;
             if (bpls != null) {
                 for (int i = 0; i < bpls.length(); i++) {
@@ -228,13 +237,19 @@ class BackupStore {
                     newPls.put(p);
                     String cover = bp.optString("cover", "");
                     if (!cover.isEmpty()) plRels.put(id, cover);
+                    String foc = bp.optString("coverFocus", "");
+                    if (!cover.isEmpty() && !foc.isEmpty()) plFoc.put(id, foc);
                 }
             }
             String allCover = b.optString("allCover", "");
             if (!allCover.isEmpty()) plRels.put("all", allCover);
+            String allFoc = b.optString("allCoverFocus", "");
+            if (!allCover.isEmpty() && !allFoc.isEmpty()) plFoc.put("all", allFoc);
 
             JSONObject art = b.optJSONObject("artistCovers");
             if (art == null) art = new JSONObject();
+            JSONObject artFoc = b.optJSONObject("artistCoverFocus");
+            if (artFoc == null) artFoc = new JSONObject();
 
             JSONObject bst = b.optJSONObject("stats");
             JSONObject newStats = new JSONObject();
@@ -258,8 +273,10 @@ class BackupStore {
                     .putString("ui_state", ui.toString())
                     .putString("playlist_covers", "{}")      // 旧版私有目录封面不迁移，恢复时清掉旧图
                     .putString(PREF_PL_COVER_REL, plRels.toString())
+                    .putString("playlist_cover_focus", plFoc.toString())
                     .putString("artist_covers", "{}")
                     .putString(PREF_ARTIST_COVER_REL, art.toString())
+                    .putString("artist_cover_focus", artFoc.toString())
                     .putString(PlaybackService.PREF_STATS, newStats.toString())
                     .apply();
             if (PlaybackService.isRunning()) PlaybackService.cmd(ctx, "reloadStats", "");

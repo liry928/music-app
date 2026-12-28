@@ -183,8 +183,8 @@
   .pp-cover-side.show { visibility: visible; }
   .pp-cover-side.left { left: -390px; }
   .pp-cover-side.right { left: 390px; }
-  .pp-cover-side img { width: 100%; height: 100%; display: block; pointer-events: none; }
-  .pp-cover { width: 100%; height: 100%; display: block; pointer-events: none;
+  .pp-cover-side img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+  .pp-cover { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none;
               animation: ppSpin 24s linear infinite; animation-play-state: paused; }
   /* 内置封面是带透明角的圆形图，不用裁切；用户自定义的方形封面才需要圆角裁切 */
   .pp-cover-side img.clip, .pp-cover.clip { border-radius: 50%; }
@@ -352,6 +352,13 @@
   .search-field input::placeholder { color: #9aa0a6; }
   .search-cancel { border: none; background: transparent; color: #55b7e6; font-size: 15px; font-weight: 500;
                    padding: 0 2px; cursor: pointer; flex-shrink: 0; }
+  .search-batch { border: none; background: transparent; color: #6b7178; padding: 0; display: flex;
+                  align-items: center; cursor: pointer; flex-shrink: 0; }
+  .search-batch svg { width: 22px; height: 22px; display: block; }
+  /* 批量中隐藏搜索框；从搜索进入批量时用一行文字保留关键词 */
+  .page.batch .search-box { display: none; }
+  .batch-kw { display: none; flex: 1; min-width: 0; margin-left: 12px; text-align: right; font-size: 13px;
+              color: #6b7178; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   .pl-hero { display: flex; flex-direction: column; align-items: center; padding: 4px 22px 4px; }
   .big-cover { position: relative; width: 170px; height: 170px; margin-top: -4px; cursor: pointer; }
@@ -415,6 +422,29 @@
   .page.batch .mini-fab, .page.batch .locate-btn { display: none !important; }
   .page.batch { padding-bottom: 96px; }
   .phone .hero .me .nick { cursor: pointer; }
+
+  /* ---------- 封面显示位置：拖动选圆形框 -------------- */
+  .cover-focus { position: fixed; inset: 0; z-index: 2400; background: rgba(0,0,0,.74);
+                 display: none; align-items: center; justify-content: center; }
+  .cover-focus.show { display: flex; }
+  .cf-box { width: 100%; max-width: 430px; padding: 18px; box-sizing: border-box; text-align: center; color: #fff; }
+  .cf-title { font-size: 16px; font-weight: 600; }
+  .cf-tip { font-size: 12px; color: rgba(255,255,255,.62); margin: 6px 0 18px; }
+  .cf-frame { position: relative; width: 72vw; height: 72vw; max-width: 280px; max-height: 280px; margin: 0 auto;
+              overflow: hidden; border-radius: 12px; background: #222; box-shadow: 0 12px 40px rgba(0,0,0,.5);
+              touch-action: none; cursor: grab; }
+  .cf-frame.dragging { cursor: grabbing; }
+  .cf-frame img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none;
+                  user-select: none; -webkit-user-drag: none; }
+  /* 圆形取景框：框外压暗，框内就是要显示的部分 */
+  .cf-ring { position: absolute; inset: 0; pointer-events: none; border-radius: 50%;
+             box-shadow: 0 0 0 1000px rgba(0,0,0,.55); border: 2px solid rgba(255,255,255,.92); }
+  .cf-actions { display: flex; gap: 14px; justify-content: center; margin-top: 22px; }
+  .cf-actions button { border: none; border-radius: 20px; padding: 10px 34px; font-size: 15px; cursor: pointer; }
+  .cf-cancel { background: rgba(255,255,255,.16); color: #fff; }
+  .cf-ok { background: #3a6df0; color: #fff; }
+  .cf-change { display: none; margin: 16px auto 0; padding: 6px 12px; width: fit-content; font-size: 13px;
+               color: rgba(255,255,255,.72); text-decoration: underline; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -498,7 +528,7 @@
   </header>
 
   <section class="pl-hero">
-    <div class="big-cover" onclick="pickPlCover()" role="button" aria-label="更换歌单封面" title="点击更换封面">
+    <div class="big-cover" onclick="adjustPlCover()" role="button" aria-label="调整歌单封面" title="点击调整封面位置">
       <div class="cover-card layer-back"></div>
       <div class="cover-card layer-middle"></div>
       <img class="cover-card main" id="bigCover" src="cover_s.jpg" alt="歌单封面">
@@ -541,6 +571,9 @@
         <svg data-ic="search"></svg>
         <input id="searchInput" type="search" placeholder="请输入歌曲名或歌手名" autocomplete="off" oninput="onSearchInput(this)">
       </div>
+      <button class="search-batch" onclick="enterBatch()" aria-label="批量操作">
+        <svg data-ic="filter"></svg>
+      </button>
       <button class="search-cancel" onclick="closeSearch()">取消</button>
     </div>
     <button class="select-all" id="btnSelectAll" onclick="selectAllBatch()" aria-label="全选">
@@ -548,6 +581,7 @@
       <span>全选</span>
       <span class="sel-count" id="selCount">(已选 0 首)</span>
     </button>
+    <span class="batch-kw" id="batchKw"></span>
     <button class="nav-done" onclick="cancelBatch()">完成</button>
   </div>
 
@@ -719,6 +753,23 @@
   </div>
 </div>
 
+<!-- 封面显示位置：拖动图片，选圆形框里显示的部分 -->
+<div class="cover-focus" id="coverFocusMask" onclick="if(event.target===this)cancelCoverFocus()">
+  <div class="cf-box">
+    <div class="cf-title" id="cfTitle">调整封面位置</div>
+    <div class="cf-tip">拖动图片，选择圆形框里显示的部分</div>
+    <div class="cf-frame" id="cfFrame">
+      <img id="cfImg" alt="" draggable="false">
+      <div class="cf-ring"></div>
+    </div>
+    <div class="cf-actions">
+      <button class="cf-cancel" onclick="cancelCoverFocus()">取消</button>
+      <button class="cf-ok" onclick="saveCoverFocus()">保存</button>
+    </div>
+    <div class="cf-change" id="cfChange" onclick="changeCoverFocusImage()">换一张图片</div>
+  </div>
+</div>
+
 <!-- 通用弹窗 -->
 <div id="modalGeneric" class="modal-overlay" onclick="if(event.target===this)closeModal()">
   <div class="modal-content">
@@ -749,7 +800,12 @@
   var nickname = '我的音乐';
   var searchOn = false;
   var searchQuery = '';
+  var homeScrollY = 0;            // 离开主页时的滚动位置，回来时恢复
   var playlistCovers = {};
+  var playlistCoverRels = {};     // 歌单封面：id -> 相对路径（再调位置用）
+  var artistCoverRels = {};       // 歌手封面：artist -> {c1:rel, c2:rel}
+  var playlistCoverFocus = {};    // 歌单封面显示位置：id -> "x,y"（百分数）
+  var artistCoverFocus = {};      // 歌手封面显示位置：artist -> {c1:"x,y", c2:"x,y"}
   var artistQueue = [];
   var artistQueueActive = 0;
   var artistQueueInFlight = {};
@@ -784,6 +840,7 @@
   var batchOn = false;
   var batchWhere = 'all';   // all：全部歌曲；pl：当前所在歌单
   var batchSel = {};
+  var batchScope = [];      // 进入批量时定格的列表行 [{sid, idx, num}]（搜索时=搜索结果）
 
   // 操作面板
   var sheetOpen = false;
@@ -792,6 +849,125 @@
   var menuCtx = null;
 
   var gHandler = null;
+
+  // ==================== 封面显示位置（拖动调整圆形裁剪） ====================
+  var coverFocusState = null;
+  var coverFocusDrag = null;
+
+  function parseFocus(s) {
+    var m = String(s == null ? '' : s).match(/^\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*$/);
+    if (!m) return null;
+    var x = parseFloat(m[1]), y = parseFloat(m[2]);
+    if (!isFinite(x) || !isFinite(y)) return null;
+    return { x: Math.min(100, Math.max(0, x)), y: Math.min(100, Math.max(0, y)) };
+  }
+  function focusCss(s) {
+    var f = parseFocus(s);
+    return f ? (f.x + '% ' + f.y + '%') : '';
+  }
+  function focusAttr(s) {
+    var f = parseFocus(s);
+    return f ? ' style="object-position:' + f.x + '% ' + f.y + '%"' : '';
+  }
+  function focusStyleExtra(s) {
+    var f = parseFocus(s);
+    return f ? ';object-position:' + f.x + '% ' + f.y + '%' : '';
+  }
+  function coverFocusOverflow() {
+    var fr = document.getElementById('cfFrame'), img = document.getElementById('cfImg');
+    if (!fr || !img) return { x: 0, y: 0 };
+    var fw = fr.clientWidth, fh = fr.clientHeight, nw = img.naturalWidth, nh = img.naturalHeight;
+    if (!fw || !fh || !nw || !nh) return { x: 0, y: 0 };
+    var sc = Math.max(fw / nw, fh / nh);
+    return { x: Math.max(0, nw * sc - fw), y: Math.max(0, nh * sc - fh) };
+  }
+  function cfApply() {
+    var img = document.getElementById('cfImg');
+    if (!img || !coverFocusState) return;
+    img.style.objectPosition = coverFocusState.focus.x + '% ' + coverFocusState.focus.y + '%';
+  }
+  // 拖动 dx,dy 像素：object-position 百分比与拖动方向相反
+  function coverFocusMoveBy(dx, dy) {
+    if (!coverFocusState) return;
+    var ov = coverFocusOverflow();
+    if (ov.x > 0) coverFocusState.focus.x = Math.min(100, Math.max(0, coverFocusState.focus.x - dx / ov.x * 100));
+    if (ov.y > 0) coverFocusState.focus.y = Math.min(100, Math.max(0, coverFocusState.focus.y - dy / ov.y * 100));
+    cfApply();
+  }
+  function bindCoverFocusDrag() {
+    var fr = document.getElementById('cfFrame');
+    if (!fr || fr.__cfBound) return;
+    fr.__cfBound = true;
+    fr.addEventListener('pointerdown', function(e) {
+      if (!coverFocusState) return;
+      coverFocusDrag = { id: e.pointerId, sx: e.clientX, sy: e.clientY };
+      fr.className = 'cf-frame dragging';
+      try { fr.setPointerCapture(e.pointerId); } catch(err) {}
+      e.preventDefault();
+    });
+    fr.addEventListener('pointermove', function(e) {
+      if (!coverFocusDrag || e.pointerId !== coverFocusDrag.id) return;
+      var dx = e.clientX - coverFocusDrag.sx, dy = e.clientY - coverFocusDrag.sy;
+      coverFocusDrag.sx = e.clientX; coverFocusDrag.sy = e.clientY;
+      coverFocusMoveBy(dx, dy);
+    });
+    function end(e) {
+      if (!coverFocusDrag) return;
+      if (e && e.pointerId != null && coverFocusDrag.id !== e.pointerId) return;
+      coverFocusDrag = null;
+      fr.className = 'cf-frame';
+    }
+    fr.addEventListener('pointerup', end);
+    fr.addEventListener('pointercancel', end);
+  }
+  function openCoverFocusEditor(title, rel, focus, onSave, onChange) {
+    var src = '';
+    try { if (AndroidMusic.imagePreview) src = AndroidMusic.imagePreview(rel) || ''; } catch(e) { src = ''; }
+    if (!src) {   // 老版本桥没有预览：不弹编辑层，沿用原位置
+      var cf0 = parseFocus(focus) || { x: 50, y: 50 };
+      if (onSave) onSave(Math.round(cf0.x * 10) / 10, Math.round(cf0.y * 10) / 10);
+      return;
+    }
+    var f = parseFocus(focus) || { x: 50, y: 50 };
+    coverFocusState = { rel: rel, focus: { x: f.x, y: f.y }, onSave: onSave, onChange: onChange || null };
+    var chg = document.getElementById('cfChange');
+    if (chg) chg.style.display = onChange ? 'block' : 'none';
+    document.getElementById('cfTitle').textContent = title || '调整封面位置';
+    var cfi = document.getElementById('cfImg');
+    cfi.onload = function(){ cfApply(); };
+    cfi.src = src;
+    cfApply();
+    bindCoverFocusDrag();
+    var fr = document.getElementById('cfFrame');
+    if (fr) fr.className = 'cf-frame';
+    document.getElementById('coverFocusMask').className = 'cover-focus show';
+  }
+  function cancelCoverFocus() {
+    coverFocusState = null;
+    coverFocusDrag = null;
+    document.getElementById('coverFocusMask').className = 'cover-focus';
+    var img = document.getElementById('cfImg');
+    if (img) img.removeAttribute('src');
+  }
+  // 编辑层里“换一张图片”：关掉编辑层，回到选图，再重新进编辑层
+  function changeCoverFocusImage() {
+    var st = coverFocusState;
+    if (!st || !st.onChange) return;
+    var fn = st.onChange;
+    cancelCoverFocus();
+    fn();
+  }
+  function saveCoverFocus() {
+    var st = coverFocusState;
+    if (!st) return;
+    var fx = Math.round(st.focus.x * 10) / 10, fy = Math.round(st.focus.y * 10) / 10;
+    coverFocusState = null;
+    coverFocusDrag = null;
+    document.getElementById('coverFocusMask').className = 'cover-focus';
+    var img = document.getElementById('cfImg');
+    if (img) img.removeAttribute('src');
+    if (st.onSave) st.onSave(fx, fy);
+  }
 
   function toast(msg) {
     var t = document.getElementById('toast');
@@ -1007,6 +1183,7 @@
     ensureFav();
     loadPlaylistCovers();
     loadArtistCovers();
+    loadCoverFocus();
     renderHome();
     if (page !== 'home') renderListPage();
     updateListenTime();
@@ -1183,6 +1360,12 @@
     if (mini) mini.className = onList ? 'mini hidden' : 'mini';
     var bb = document.getElementById('batchBar');
     if (bb) bb.className = batchOn ? 'batchbar show' : 'batchbar';
+    var kw = document.getElementById('batchKw');
+    if (kw) {
+      var t = String(searchQuery || '').replace(/^\s+|\s+$/g, '');
+      if (batchOn && searchOn && t) { kw.textContent = '搜索「' + t + '」'; kw.style.display = 'block'; }
+      else { kw.textContent = ''; kw.style.display = 'none'; }
+    }
     updateMiniFab();
   }
 
@@ -1195,6 +1378,7 @@
     if (curUri) {
       var c = coverFor(curUri);
       if (disc.getAttribute('src') !== c) disc.setAttribute('src', c);
+      disc.style.objectPosition = focusCss(coverFocusFor(curUri));
       var cls = 'mini-disc' + (playing ? '' : ' paused');
       if (disc.className !== cls) disc.className = cls;
     }
@@ -1213,6 +1397,8 @@
 
   // ==================== 页面切换 ====================
   function showPage(p) {
+    // 离开主页时记下滚动位置，回到主页时原样恢复
+    if (page === 'home' && p !== 'home') homeScrollY = window.pageYOffset || 0;
     page = p;
     var home = document.getElementById('pageHome');
     var list = document.getElementById('pageList');
@@ -1224,11 +1410,13 @@
       renderHome();
       updateListenTime();
       updatePlayer();
+      window.scrollTo(0, homeScrollY || 0);
     } else {
       home.className = 'phone hidden';
       list.className = 'page';
       artistQueue = [];
       renderListPage();
+      window.scrollTo(0, 0);       // 新列表从顶部开始，再定位到正在播放的歌
       scrollListToCurrent();
       updateNavTitleState();
     }
@@ -1257,15 +1445,15 @@
     window.scrollTo(0, Math.max(0, y));
   }
   function navBack() {
-    if (searchOn) { closeSearch(); return; }
     if (batchOn) { cancelBatch(); return; }
+    if (searchOn) { closeSearch(); return; }
     showPage('home');
   }
 
   // ==================== 主页 ====================
   function plCoverHtml(key, cls, icon) {
     var src = playlistCovers && playlistCovers[key];
-    if (src) return '<div class="cover ' + cls + '" style="padding:0;overflow:hidden"><img src="' + esc(src) + '" alt="" style="width:100%;height:100%;object-fit:cover;display:block"></div>';
+    if (src) return '<div class="cover ' + cls + '" style="padding:0;overflow:hidden"><img src="' + esc(src) + '" alt="" style="width:100%;height:100%;object-fit:cover;display:block' + focusStyleExtra(playlistCoverFocus[key]) + '"></div>';
     return '<div class="cover ' + cls + '">' + ic(icon) + '</div>';
   }
 
@@ -1382,13 +1570,14 @@
     var key = page === 'all' ? 'all' : openPlId;
     var src = (playlistCovers && playlistCovers[key]) || 'cover_s.jpg';
     if (img && img.getAttribute('src') !== src) img.setAttribute('src', src);
+    if (img) img.style.objectPosition = focusCss(playlistCoverFocus[key]);
   }
 
   function renderRows() {
     var body = document.getElementById('listBody');
     if (!body) return;
     if (page !== 'all' && page !== 'pl') { body.innerHTML = ''; return; }
-    var rows = currentRows();
+    var rows = batchOn ? batchScope : currentRows();
     var kw = String(searchQuery || '').replace(/^\s+|\s+$/g, '');
     if (!rows.length) {
       var msg;
@@ -1460,13 +1649,14 @@
 
   // ==================== 搜索（不另起一行，直接替换工具行内容） ====================
   function openSearch() {
-    if (batchOn) { toast('批量操作中，先退出再搜索'); return; }
+    if (batchOn) { toast('批量操作中，先退出批量'); return; }
     searchOn = true;
     syncChrome();
     var inp = document.getElementById('searchInput');
     if (inp) { inp.value = searchQuery; setTimeout(function(){ try { inp.focus(); } catch(e) {} }, 30); }
   }
   function closeSearch() {
+    if (batchOn) cancelBatch();     // 取消搜索 = 回到未搜索；批量中的搜索框本来不可见
     searchOn = false;
     searchQuery = '';
     var inp = document.getElementById('searchInput');
@@ -1480,17 +1670,32 @@
   }
 
   // ==================== 顶部大封面 / 分享下载 / 播放按钮 ====================
-  function pickPlCover() {
+  // 点已有封面：直接调位置；没有封面或点右上编辑图标：重新选图
+  function pickPlCover() { pickPlCoverImpl(true); }
+  function adjustPlCover() { pickPlCoverImpl(false); }
+  function pickPlCoverImpl(forcePick) {
     var key = page === 'all' ? 'all' : openPlId;
     if (!key) return;
     if (!AndroidMusic.setPlaylistCoverRel) { toast('当前版本不支持'); return; }
+    if (!forcePick && playlistCoverRels[key]) { openPlCoverEditor(key, playlistCoverRels[key], false); return; }
     openImagePicker('歌单封面', function(rel) {
-      var ok = '';
-      try { ok = AndroidMusic.setPlaylistCoverRel(key, rel); } catch(e) { ok = ''; }
-      if (ok !== '1') { toast('保存封面失败'); return; }
+      openPlCoverEditor(key, rel, true);
+    });
+  }
+  function openPlCoverEditor(key, rel, afterPick) {
+    var foc0 = afterPick ? '' : (playlistCoverFocus[key] || '');
+    openCoverFocusEditor('歌单封面', rel, foc0, function(fx, fy) {
+      if (afterPick) {
+        var ok = '';
+        try { ok = AndroidMusic.setPlaylistCoverRel(key, rel); } catch(e) { ok = ''; }
+        if (ok !== '1') { toast('保存封面失败'); return; }
+        playlistCoverRels[key] = rel;
+      }
+      try { if (AndroidMusic.setPlaylistCoverFocus) AndroidMusic.setPlaylistCoverFocus(key, String(fx), String(fy)); } catch(e) {}
+      playlistCoverFocus[key] = fx + ',' + fy;
       window.__onPlaylistCoversChanged && window.__onPlaylistCoversChanged();
       toast('封面已设置');
-    });
+    }, function(){ pickPlCoverImpl(true); });
   }
   function loadPlaylistCovers() {
     try {
@@ -1502,9 +1707,24 @@
   }
   window.__onPlaylistCoversChanged = function() {
     loadPlaylistCovers();
+    loadCoverFocus();
     renderHome();
     if (page !== 'home') renderListPage();
   };
+  function loadCoverFocus() {
+    try {
+      playlistCoverFocus = JSON.parse((AndroidMusic.getPlaylistCoverFocus ? AndroidMusic.getPlaylistCoverFocus() : '') || '{}') || {};
+    } catch(e) { playlistCoverFocus = {}; }
+    try {
+      artistCoverFocus = JSON.parse((AndroidMusic.getArtistCoverFocus ? AndroidMusic.getArtistCoverFocus() : '') || '{}') || {};
+    } catch(e) { artistCoverFocus = {}; }
+    try {
+      playlistCoverRels = JSON.parse((AndroidMusic.getPlaylistCoverRels ? AndroidMusic.getPlaylistCoverRels() : '') || '{}') || {};
+    } catch(e) { playlistCoverRels = {}; }
+    try {
+      artistCoverRels = JSON.parse((AndroidMusic.getArtistCoverRels ? AndroidMusic.getArtistCoverRels() : '') || '{}') || {};
+    } catch(e) { artistCoverRels = {}; }
+  }
   function sharePlaylist() {
     var sids = currentListSids();
     var name = currentPlaylistName();
@@ -1664,19 +1884,24 @@
   // ==================== 批量操作（针对当前所在歌单：全部歌曲 / 喜欢 / 自建歌单） ====================
   // batchWhere: 'all' = 全部歌曲；'pl' = 当前歌单
   function batchListSids() {
-    if (batchWhere === 'all') return allSongs.map(function(x){ return x.sid; });
-    var p = playlistById(openPlId);
-    return p ? p.sids : [];
+    var out = [];
+    for (var i = 0; i < batchScope.length; i++) out.push(batchScope[i].sid);
+    return out;
   }
   function startBatch(where) {
-    if (searchOn) closeSearch();
+    // 批量只针对进入时看到的列表：搜索中就是搜索结果；中途歌手标签变化也不改范围
+    var rows = currentRows();
+    batchScope = [];
+    for (var i = 0; i < rows.length; i++) {
+      batchScope.push({ sid: rows[i].sid, idx: rows[i].idx, num: rows[i].num });
+    }
     batchOn = true; batchWhere = where; batchSel = {};
     renderListPage();
     syncChrome();
     updateBatchCnt();
   }
   function cancelBatch() {
-    batchOn = false; batchSel = {}; batchWhere = 'all';
+    batchOn = false; batchSel = {}; batchWhere = 'all'; batchScope = [];
     renderListPage();
     syncChrome();
   }
@@ -1999,7 +2224,7 @@
   }
   function renderArtistCoverSheet(scrollTop) {
     var h = '<div class="hd"><div class="cv">' + ic('music') + '</div><div class="hinfo">' +
-      '<div class="nm">歌手封面</div><div class="sb">每首歌手可设置两张，按歌曲顺序交替；图片居中裁成方形，以圆形显示</div></div></div>';
+      '<div class="nm">歌手封面</div><div class="sb">每首歌手可设置两张，按歌曲顺序交替；点图片可拖动选择圆形框里显示的位置</div></div></div>';
     var arts = knownArtists();
     for (var i = 0; i < arts.length; i++) {
       var a = arts[i];
@@ -2008,10 +2233,10 @@
         '<div class="ac-name">' + esc(a) + '</div>' +
         '<div class="ac-pair">' +
           '<button class="ac-slot" onclick="pickArtistCover(\'' + jsq(a) + '\',1)">' +
-            (pair[0] ? '<img src="' + esc(pair[0]) + '" alt="">' : '<span>封面 1</span>') +
+            (pair[0] ? '<img src="' + esc(pair[0]) + '" alt=""' + focusAttr(artistCoverFocus[a] && artistCoverFocus[a].c1) + '>' : '<span>封面 1</span>') +
           '</button>' +
           '<button class="ac-slot" onclick="pickArtistCover(\'' + jsq(a) + '\',2)">' +
-            (pair[1] ? '<img src="' + esc(pair[1]) + '" alt="">' : '<span>封面 2</span>') +
+            (pair[1] ? '<img src="' + esc(pair[1]) + '" alt=""' + focusAttr(artistCoverFocus[a] && artistCoverFocus[a].c2) + '>' : '<span>封面 2</span>') +
           '</button>' +
         '</div></div>';
     }
@@ -2042,21 +2267,36 @@
         openArtistCoverSheet();
       });
   }
-  function pickArtistCover(artist, slot) {
+  function pickArtistCover(artist, slot) { pickArtistCoverImpl(artist, slot, false); }
+  function pickArtistCoverImpl(artist, slot, forcePick) {
     if (!AndroidMusic.setArtistCoverRel) { toast('当前版本不支持'); return; }
+    var curRel = artistCoverRels[artist] && artistCoverRels[artist]['c' + slot];
+    if (!forcePick && curRel) { openArtistCoverEditor(artist, slot, curRel, false); return; }
+    openImagePicker('歌手封面 · ' + artist, function(rel) { openArtistCoverEditor(artist, slot, rel, true); });
+  }
+  function openArtistCoverEditor(artist, slot, rel, afterPick) {
     var wasOpen = artistCoverSheetOpen;
-    openImagePicker('歌手封面 · ' + artist, function(rel) {
-      var ok = '';
-      try { ok = AndroidMusic.setArtistCoverRel(artist, slot, rel); } catch(e) { ok = ''; }
-      if (ok !== '1') { toast('保存封面失败'); return; }
+    var cur = afterPick ? '' : ((artistCoverFocus[artist] && artistCoverFocus[artist]['c' + slot]) || '');
+    openCoverFocusEditor('歌手封面 · ' + artist, rel, cur, function(fx, fy) {
+      if (afterPick) {
+        var ok = '';
+        try { ok = AndroidMusic.setArtistCoverRel(artist, slot, rel); } catch(e) { ok = ''; }
+        if (ok !== '1') { toast('保存封面失败'); return; }
+        if (!artistCoverRels[artist]) artistCoverRels[artist] = {};
+        artistCoverRels[artist]['c' + slot] = rel;
+      }
+      try { if (AndroidMusic.setArtistCoverFocus) AndroidMusic.setArtistCoverFocus(artist, slot, String(fx), String(fy)); } catch(e) {}
+      if (!artistCoverFocus[artist]) artistCoverFocus[artist] = {};
+      artistCoverFocus[artist]['c' + slot] = fx + ',' + fy;
       loadArtistCovers();
       if (wasOpen) openArtistCoverSheet();
       if (!coverBusy) updateCoverImages();
       updateMiniFab();
-    });
+    }, function(){ pickArtistCoverImpl(artist, slot, true); });
   }
   window.__onArtistCoversChanged = function() {
     loadArtistCovers();
+    loadCoverFocus();
     if (artistCoverSheetOpen) renderArtistCoverSheet(false);
     if (!coverBusy) updateCoverImages();
     updateMiniFab();
@@ -2307,17 +2547,38 @@
     if (v && (v.c1 || v.c2)) return [v.c1 || v.c2, v.c2 || v.c1];
     return [MUSIC_DEFAULT_COVER, MUSIC_DEFAULT_COVER];
   }
+  // 歌手某一张封面（i=0 主用，1 备用）的描述：{src, focus}
+  function artistCoverDesc(a, i) {
+    var v = artistCovers[a];
+    var pair = coverPairFor(a);
+    var slot = 0;
+    if (v) {
+      if (v.c1 && v.c2) slot = (i % 2) + 1;
+      else if (v.c1) slot = 1;
+      else if (v.c2) slot = 2;
+    }
+    var f = '';
+    if (slot) { var fm = artistCoverFocus[a]; if (fm) f = fm['c' + slot] || ''; }
+    return { src: pair[i % 2], focus: f };
+  }
   function songIndexInList(uri) {
     var i = base.indexOf(uri);
     if (i >= 0) return i;
     for (var j = 0; j < allSongs.length; j++) if (allSongs[j].uri === uri) return j;
     return 0;
   }
-  function coverFor(uri) {
+  function coverDescFor(uri) {
+    if (!uri) return { src: MUSIC_DEFAULT_COVER, focus: '' };
     var embedded = embeddedCoverFor(uri);
-    if (embedded) return embedded;      // 歌曲自带优先
-    var pair = coverPairFor(artistOf(uri));
-    return pair[songIndexInList(uri) % 2];
+    if (embedded) return { src: embedded, focus: '' };      // 歌曲自带优先，位置不可调
+    return artistCoverDesc(artistOf(uri), songIndexInList(uri) % 2);
+  }
+  function coverFor(uri) {
+    return coverDescFor(uri).src;
+  }
+  // 封面显示位置："x,y" 百分数；自带封面固定居中返回 ''
+  function coverFocusFor(uri) {
+    return coverDescFor(uri).focus;
   }
   // 相邻歌曲（用于拖动时的预览）：直接按当前播放列表（base）的顺序
   function neighborSong(which) {
@@ -2329,14 +2590,17 @@
     if (baseIndex === 0 && base.length > 1) return base[base.length - 1];
     return '';
   }
-  function coverOfNeighbor(which, fallback) {
+  function coverDescOfNeighbor(which, fallbackDesc) {
     var u = neighborSong(which);
-    if (!u) return fallback;
+    if (!u) return fallbackDesc;
     var emb = embeddedCoverFor(u);
-    if (emb) return emb;         // 下一首自带封面优先
+    if (emb) return { src: emb, focus: '' };         // 下一首自带封面优先
     // 相邻歌还没读出歌手时，不知道它用哪套封面，先用当前歌手的另一张
-    if (artistOf(u) === '未知歌手') return fallback;
-    return coverFor(u);
+    if (artistOf(u) === '未知歌手') return fallbackDesc;
+    return coverDescFor(u);
+  }
+  function coverOfNeighbor(which, fallback) {
+    return coverDescOfNeighbor(which, { src: fallback, focus: '' }).src;
   }
   // 内置封面是带透明角的圆形图，不用裁切；用户自定义的方形封面才走圆角裁切
   // 自带封面由原生层裁成圆形 webp（透明角）后以 data:image/webp 传进来，也不用再裁
@@ -2354,18 +2618,22 @@
     ensureEmbeddedCover(curUri);
     ensureEmbeddedCover(neighborSong('next'));
     ensureEmbeddedCover(neighborSong('prev'));
-    var sa = coverFor(curUri);
-    var pair = coverPairFor(artistOf(curUri));
-    var other = (sa === pair[0]) ? pair[1] : pair[0];
-    var sn = coverOfNeighbor('next', other);
-    var sp = coverOfNeighbor('prev', other);
+    var desc = coverDescFor(curUri);
+    var sa = desc.src;
+    // 当前歌手的另一张封面：相邻歌还没读出歌手时先拿它顶
+    var otherIdx = embeddedCoverFor(curUri) ? 0 : (1 - (songIndexInList(curUri) % 2));
+    var otherDesc = artistCoverDesc(artistOf(curUri), otherIdx);
+    var nextDesc = coverDescOfNeighbor('next', otherDesc);
+    var prevDesc = coverDescOfNeighbor('prev', otherDesc);
+    var sn = nextDesc.src, sp = prevDesc.src;
     var changed = a.getAttribute('src') !== sa;
     if (changed) a.setAttribute('src', sa);
     if (b && b.getAttribute('src') !== sp) b.setAttribute('src', sp);
     if (c && c.getAttribute('src') !== sn) c.setAttribute('src', sn);
-    if (b) b.className = needsClip(sp) ? 'clip' : '';
-    if (c) c.className = needsClip(sn) ? 'clip' : '';
+    if (b) { b.className = needsClip(sp) ? 'clip' : ''; b.style.objectPosition = focusCss(prevDesc.focus); }
+    if (c) { c.className = needsClip(sn) ? 'clip' : ''; c.style.objectPosition = focusCss(nextDesc.focus); }
     a.className = 'pp-cover' + (playing ? ' playing' : '') + (needsClip(sa) ? ' clip' : '');
+    a.style.objectPosition = focusCss(desc.focus);
     if (changed) resetCoverSpin(a);
   }
   // 换歌后让封面旋转从 0° 开始，不沿用上一首的角度（不触发强制回流）
@@ -2828,14 +3096,15 @@
 
   // 返回键：先关面板/弹窗/详情页，再退出批量，再回主页
   window.__handleBack = function() {
+    if (coverFocusState) { cancelCoverFocus(); return true; }
     if (sheetOpen) { closeSheet(); return true; }
     if (ppQueueOpen) { closeQueueSheet(); return true; }
     if (playerOpen) { closePlayer(); return true; }
     if (document.getElementById('modalGeneric').className.indexOf('show') >= 0) { closeModal(); return true; }
     if (document.getElementById('modalAbout').className.indexOf('show') >= 0) { closeAbout(); return true; }
     if (document.getElementById('modalLogs').className.indexOf('show') >= 0) { closeLogs(); return true; }
-    if (searchOn) { closeSearch(); return true; }
     if (batchOn) { cancelBatch(); return true; }
+    if (searchOn) { closeSearch(); return true; }
     if (page !== 'home') { showPage('home'); return true; }
     return false;
   };
@@ -2858,6 +3127,7 @@
     rebuildSongMaps();
     loadPlaylistCovers();
     loadArtistCovers();
+    loadCoverFocus();
     ensureFav();
     refreshDir(true);      // 无论有没有选目录都扫一次，让 JS 的 sid 与歌曲库对齐
     window.addEventListener('scroll', function(){
