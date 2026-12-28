@@ -1,9 +1,7 @@
 # -*- coding: utf-8 -*-
-"""生成「音乐」App 启动图标（各密度 mipmap）与预览图。
-
-用法：python apk/tools/make_icon.py
-依赖：Pillow（工作区自带 Python 环境已包含）
-路径全部相对本文件推导，不写死绝对路径。
+"""make_icon.py: 用仓库里的 应用图标.png 生成五档 mipmap 图标和预览图。
+源图是 2048 方图：外圈浅色底 + 中间一张白色圆角卡片（卡片约 x181..1868, y169..1856）。
+只取卡片区域，裁成 1688x1688 的正方形，再按原圆角比例(0.13)套圆角、缩放。
 """
 import os
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -11,6 +9,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 HERE = os.path.dirname(os.path.abspath(__file__))
 RES = os.path.normpath(os.path.join(HERE, "..", "res"))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
+SOURCE = os.path.join(ROOT, "应用图标.png")
 
 SIZES = {
     "mipmap-mdpi": 48,
@@ -20,97 +19,35 @@ SIZES = {
     "mipmap-xxxhdpi": 192,
 }
 
-TOP_LEFT = (0x4F, 0x8E, 0xFF)     # 亮蓝
-BOTTOM_RIGHT = (0x8B, 0x5C, 0xF6)  # 紫
-SS = 4  # 超采样倍数
+# 卡片在源图里的正方形范围（左、上、右、下）
+CARD = (181, 169, 1869, 1857)
+CORNER_RATIO = 0.13
+SS = 4
 
 
-def gradient(size, c1, c2):
-    """对角线性渐变。"""
-    img = Image.new("RGB", (size, size), c1)
-    px = img.load()
-    for y in range(size):
-        for x in range(size):
-            t = (x + y) / (2.0 * (size - 1))
-            px[x, y] = (
-                int(c1[0] + (c2[0] - c1[0]) * t),
-                int(c1[1] + (c2[1] - c1[1]) * t),
-                int(c1[2] + (c2[2] - c1[2]) * t),
-            )
-    return img
-
-
-def draw_note(size):
-    """白色双八分音符，返回带透明通道的图层。"""
-    S = size * SS
-    layer = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer)
-    white = (255, 255, 255, 255)
-
-    head_w, head_h = S * 0.20, S * 0.155
-    stem_w = S * 0.045
-    left_head = (S * 0.30, S * 0.70)
-    right_head = (S * 0.66, S * 0.62)
-    top_y_left = S * 0.27
-    top_y_right = S * 0.19
-
-    # 符头（旋转椭圆）
-    for cx, cy in (left_head, right_head):
-        head = Image.new("RGBA", (int(head_w * 1.6), int(head_w * 1.6)), (0, 0, 0, 0))
-        hd = ImageDraw.Draw(head)
-        box = (
-            head.width / 2 - head_w / 2,
-            head.height / 2 - head_h / 2,
-            head.width / 2 + head_w / 2,
-            head.height / 2 + head_h / 2,
-        )
-        hd.ellipse(box, fill=white)
-        head = head.rotate(20, resample=Image.BICUBIC)
-        layer.alpha_composite(head, (int(cx - head.width / 2), int(cy - head.height / 2)))
-
-    # 符干
-    for (cx, cy), top_y in ((left_head, top_y_left), (right_head, top_y_right)):
-        x0 = cx + head_w * 0.36
-        d.rectangle((x0, top_y, x0 + stem_w, cy), fill=white)
-
-    # 符梁（连接两根符干顶部，略微倾斜）
-    xl = left_head[0] + head_w * 0.36
-    xr = right_head[0] + head_w * 0.36
-    beam_h = S * 0.085
-    d.polygon([
-        (xl, top_y_left),
-        (xr + stem_w, top_y_right),
-        (xr + stem_w, top_y_right + beam_h),
-        (xl, top_y_left + beam_h),
-    ], fill=white)
-
-    return layer.resize((size, size), Image.LANCZOS)
-
-
-def make_icon(size):
-    S = size * SS
-    bg = gradient(S, TOP_LEFT, BOTTOM_RIGHT).convert("RGBA")
+def make_icon(px):
+    """取源图的白色卡片区域，裁圆角后缩放到 px 像素。"""
+    src = Image.open(SOURCE).convert("RGB")
+    card = src.crop(CARD)
+    S = px * SS
+    big = card.resize((S, S), Image.LANCZOS).convert("RGBA")
     mask = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, S - 1, S - 1), radius=int(S * 0.235), fill=255)
-    mask = mask.resize((size, size), Image.LANCZOS)
-    icon = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    icon.paste(bg.resize((size, size), Image.LANCZOS), (0, 0), mask)
-    icon.alpha_composite(draw_note(size))
-    return icon
+    ImageDraw.Draw(mask).rounded_rectangle(
+        (0, 0, S - 1, S - 1), radius=int(S * CORNER_RATIO), fill=255)
+    big.putalpha(mask)
+    return big.resize((px, px), Image.LANCZOS)
 
 
 def make_preview(icon512, out_path):
     W, H = 900, 620
     canvas = Image.new("RGB", (W, H), (0xF5, 0xF5, 0xF7))
     d = ImageDraw.Draw(canvas)
-    # 左：圆角图标大图
     big = icon512.resize((360, 360), Image.LANCZOS)
     shadow = Image.new("RGBA", (360, 360), (0, 0, 0, 0))
     shadow.paste((0, 0, 0, 70), (0, 0), big.split()[3])
     shadow = shadow.filter(ImageFilter.GaussianBlur(18))
     canvas.paste(shadow, (150, 150), shadow)
     canvas.paste(big, (150, 130), big)
-    # 右：桌面小图标 + 应用名
     small = icon512.resize((120, 120), Image.LANCZOS)
     canvas.paste(small, (620, 210), small)
     font = None
