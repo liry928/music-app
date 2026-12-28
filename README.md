@@ -29,6 +29,7 @@ Android 本地音乐播放器（MVP），纯本地播放，无联网上传。
 - 图标集中在 `apk/assets/icons.js`；播放模式、分享/下载、搜索/排序/筛选使用新版图标；播放页默认封面是内置的扁平圆盘（无封面时显示，随封面一起旋转）
 - 封面裁剪：从音频文件夹选好歌单/歌手封面后，会弹出圆形取景框，直接拖动图片选择框里显示的部分（不缩放），确定后记住位置；首页/歌单页/播放页/迷你封面都按这个位置显示，不再拉伸变形；内置（歌曲自带）封面不可调
 - 封面设置修复：歌手封面选完图保存后面板会自动回到歌手封面列表并提示「封面已设置」（之前保存后没有回到面板，看起来像点了没反应）；自己设置的歌手封面会覆盖歌曲自带封面，位置也按你调的来；封面预览读取失败时用当前显示的封面兜底，不会再「点了没反应」；确实无法预览时会提示重新选图，不再静默失效
+- 播放页上一首/下一首切歌时，封面不再闪一下方形：圆形裁切按屏幕上实际显示的图片判断，切歌动画期间不会提前摘掉圆角
 - 搜索与批量联动：搜索时工具行换成搜索框＋批量图标＋取消；从搜索进入批量会保留关键词和搜索结果，全选只作用于当前搜索结果（进入批量时的结果固定不变），「完成」只退出批量回到搜索结果，「取消」只退出搜索；返回键顺序为 退出批量 → 退出搜索 → 回主页；批量操作完成后自动回到搜索结果
 - 回到主页时恢复离开前的滚动位置；进入歌单/全部歌曲先回到顶部，再定位到正在播放的歌曲
 - 检查更新：GitHub Release（API 优先，403 限流时回退 `releases.atom`）；下载直连失败自动切换 gh-proxy 备用通道，校验文件大小与 sha256 后安装
@@ -52,7 +53,7 @@ Android 本地音乐播放器（MVP），纯本地播放，无联网上传。
 - 新功能：升 minor（`1.0 → 1.1`）
 - 优化 / 修 bug：升 patch（`1.0 → 1.0.1`）
 
-版本对照：1.0 = versionCode 1，1.1 = versionCode 2，1.2 = versionCode 3，1.3 = versionCode 4，1.4 = versionCode 5，1.4.1 = versionCode 6，1.4.2 = versionCode 7，1.4.3 = versionCode 8，1.4.4 = versionCode 9，1.4.5 = versionCode 10，1.4.6 = versionCode 11，1.4.7 = versionCode 12，1.4.8 = versionCode 13，1.4.9 = versionCode 14，1.5.0 = versionCode 15，1.5.1 = versionCode 16，1.5.2 = versionCode 17，1.6.0 = versionCode 18，1.6.1 = versionCode 19，1.6.2 = versionCode 20，1.6.3 = versionCode 21，1.6.4 = versionCode 22，1.6.5 = versionCode 23，1.6.6 = versionCode 24，1.6.7 = versionCode 25，1.6.8 = versionCode 26，1.6.9 = versionCode 27，1.6.10 = versionCode 28。
+版本对照：1.0 = versionCode 1，1.1 = versionCode 2，1.2 = versionCode 3，1.3 = versionCode 4，1.4 = versionCode 5，1.4.1 = versionCode 6，1.4.2 = versionCode 7，1.4.3 = versionCode 8，1.4.4 = versionCode 9，1.4.5 = versionCode 10，1.4.6 = versionCode 11，1.4.7 = versionCode 12，1.4.8 = versionCode 13，1.4.9 = versionCode 14，1.5.0 = versionCode 15，1.5.1 = versionCode 16，1.5.2 = versionCode 17，1.6.0 = versionCode 18，1.6.1 = versionCode 19，1.6.2 = versionCode 20，1.6.3 = versionCode 21，1.6.4 = versionCode 22，1.6.5 = versionCode 23，1.6.6 = versionCode 24，1.6.7 = versionCode 25，1.6.8 = versionCode 26，1.6.9 = versionCode 27，1.6.10 = versionCode 28，1.6.11 = versionCode 29。
 
 ## 下载
 

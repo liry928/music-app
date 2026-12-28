@@ -2846,7 +2846,9 @@
     setPlayerTitle(title || '未播放');
     document.getElementById('ppArtist').textContent = curUri ? (artistCache[curUri] || '未知歌手') : '本地音乐';
     if (curUri) fillArtist(curUri);
-    document.getElementById('playerCover').className = 'pp-cover' + (playing ? ' playing' : '') + (needsClip(coverFor(curUri)) ? ' clip' : '');
+    // 按实际显示的图片判断要不要裁圆：切歌动画期间新歌已上报但封面还是旧图，不能提前摘掉 clip
+    var pc = document.getElementById('playerCover');
+    pc.className = 'pp-cover' + (playing ? ' playing' : '') + (needsClip(pc.getAttribute('src')) ? ' clip' : '');
     if (!coverBusy) updateCoverImages();
     document.getElementById('ppPlay').setAttribute('aria-label', playing ? '暂停' : '播放');
     document.getElementById('ppIconPlay').style.display = playing ? 'none' : 'block';
