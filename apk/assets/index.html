@@ -920,14 +920,11 @@
     fr.addEventListener('pointerup', end);
     fr.addEventListener('pointercancel', end);
   }
-  function openCoverFocusEditor(title, rel, focus, onSave, onChange) {
+  function openCoverFocusEditor(title, rel, focus, onSave, onChange, fallbackSrc) {
     var src = '';
     try { if (AndroidMusic.imagePreview) src = AndroidMusic.imagePreview(rel) || ''; } catch(e) { src = ''; }
-    if (!src) {   // 老版本桥没有预览：不弹编辑层，沿用原位置
-      var cf0 = parseFocus(focus) || { x: 50, y: 50 };
-      if (onSave) onSave(Math.round(cf0.x * 10) / 10, Math.round(cf0.y * 10) / 10);
-      return;
-    }
+    if (!src) src = fallbackSrc || '';   // 预览失败时用已加载的封面图兜底
+    if (!src) return false;   // 没有可预览的图：交回调用方处理（选图/提示），不再静默保存
     var f = parseFocus(focus) || { x: 50, y: 50 };
     coverFocusState = { rel: rel, focus: { x: f.x, y: f.y }, onSave: onSave, onChange: onChange || null };
     var chg = document.getElementById('cfChange');
@@ -941,6 +938,7 @@
     var fr = document.getElementById('cfFrame');
     if (fr) fr.className = 'cf-frame';
     document.getElementById('coverFocusMask').className = 'cover-focus show';
+    return true;
   }
   function cancelCoverFocus() {
     coverFocusState = null;
@@ -1684,7 +1682,8 @@
   }
   function openPlCoverEditor(key, rel, afterPick) {
     var foc0 = afterPick ? '' : (playlistCoverFocus[key] || '');
-    openCoverFocusEditor('歌单封面', rel, foc0, function(fx, fy) {
+    var fbc = afterPick ? '' : (playlistCovers[key] || '');
+    var save = function(fx, fy) {
       if (afterPick) {
         var ok = '';
         try { ok = AndroidMusic.setPlaylistCoverRel(key, rel); } catch(e) { ok = ''; }
@@ -1695,7 +1694,14 @@
       playlistCoverFocus[key] = fx + ',' + fy;
       window.__onPlaylistCoversChanged && window.__onPlaylistCoversChanged();
       toast('封面已设置');
-    }, function(){ pickPlCoverImpl(true); });
+    };
+    var opened = openCoverFocusEditor('歌单封面', rel, foc0, save,
+      function(){ pickPlCoverImpl(true); }, fbc);
+    if (!opened) {
+      if (afterPick) { save(50, 50); toast('无法预览这张图片，位置保持居中'); }
+      else { toast('无法预览这张封面，请重新选一张'); pickPlCoverImpl(true); }
+    }
+    return opened;
   }
   function loadPlaylistCovers() {
     try {
@@ -2224,7 +2230,7 @@
   }
   function renderArtistCoverSheet(scrollTop) {
     var h = '<div class="hd"><div class="cv">' + ic('music') + '</div><div class="hinfo">' +
-      '<div class="nm">歌手封面</div><div class="sb">每首歌手可设置两张，按歌曲顺序交替；点图片可拖动选择圆形框里显示的位置</div></div></div>';
+      '<div class="nm">歌手封面</div><div class="sb">每首歌手可设置两张，按歌曲顺序交替；歌曲自带封面优先，没有自带封面时显示这里设置的图；点图片可拖动选择圆形框里显示的位置</div></div></div>';
     var arts = knownArtists();
     for (var i = 0; i < arts.length; i++) {
       var a = arts[i];
@@ -2272,12 +2278,15 @@
     if (!AndroidMusic.setArtistCoverRel) { toast('当前版本不支持'); return; }
     var curRel = artistCoverRels[artist] && artistCoverRels[artist]['c' + slot];
     if (!forcePick && curRel) { openArtistCoverEditor(artist, slot, curRel, false); return; }
-    openImagePicker('歌手封面 · ' + artist, function(rel) { openArtistCoverEditor(artist, slot, rel, true); });
-  }
-  function openArtistCoverEditor(artist, slot, rel, afterPick) {
+    // 选图时 closeSheet() 会把 artistCoverSheetOpen 清掉，先记下来，保存后好回到歌手封面面板
     var wasOpen = artistCoverSheetOpen;
+    openImagePicker('歌手封面 · ' + artist, function(rel) { openArtistCoverEditor(artist, slot, rel, true, wasOpen); });
+  }
+  function openArtistCoverEditor(artist, slot, rel, afterPick, wasOpen) {
+    if (wasOpen === undefined) wasOpen = artistCoverSheetOpen;
     var cur = afterPick ? '' : ((artistCoverFocus[artist] && artistCoverFocus[artist]['c' + slot]) || '');
-    openCoverFocusEditor('歌手封面 · ' + artist, rel, cur, function(fx, fy) {
+    var fb = afterPick ? '' : ((artistCovers[artist] && artistCovers[artist]['c' + slot]) || '');
+    var save = function(fx, fy) {
       if (afterPick) {
         var ok = '';
         try { ok = AndroidMusic.setArtistCoverRel(artist, slot, rel); } catch(e) { ok = ''; }
@@ -2290,9 +2299,17 @@
       artistCoverFocus[artist]['c' + slot] = fx + ',' + fy;
       loadArtistCovers();
       if (wasOpen) openArtistCoverSheet();
+      toast('封面已设置');
       if (!coverBusy) updateCoverImages();
       updateMiniFab();
-    }, function(){ pickArtistCoverImpl(artist, slot, true); });
+    };
+    var opened = openCoverFocusEditor('歌手封面 · ' + artist, rel, cur, save,
+      function(){ pickArtistCoverImpl(artist, slot, true); }, fb);
+    if (!opened) {
+      if (afterPick) { save(50, 50); toast('无法预览这张图片，位置保持居中'); }
+      else { toast('无法预览这张封面，请重新选一张'); pickArtistCoverImpl(artist, slot, true); }
+    }
+    return opened;
   }
   window.__onArtistCoversChanged = function() {
     loadArtistCovers();
@@ -2567,11 +2584,18 @@
     for (var j = 0; j < allSongs.length; j++) if (allSongs[j].uri === uri) return j;
     return 0;
   }
+  function hasArtistCover(a) {
+    var v = artistCovers[a];
+    return !!(v && (v.c1 || v.c2));
+  }
   function coverDescFor(uri) {
     if (!uri) return { src: MUSIC_DEFAULT_COVER, focus: '' };
+    var a = artistOf(uri);
+    // 手动设置的歌手封面优先（用户选了就应看到）；没设置时才用歌曲自带封面
+    if (hasArtistCover(a)) return artistCoverDesc(a, songIndexInList(uri) % 2);
     var embedded = embeddedCoverFor(uri);
-    if (embedded) return { src: embedded, focus: '' };      // 歌曲自带优先，位置不可调
-    return artistCoverDesc(artistOf(uri), songIndexInList(uri) % 2);
+    if (embedded) return { src: embedded, focus: '' };      // 歌曲自带，位置不可调
+    return artistCoverDesc(a, songIndexInList(uri) % 2);
   }
   function coverFor(uri) {
     return coverDescFor(uri).src;
@@ -2593,10 +2617,13 @@
   function coverDescOfNeighbor(which, fallbackDesc) {
     var u = neighborSong(which);
     if (!u) return fallbackDesc;
-    var emb = embeddedCoverFor(u);
-    if (emb) return { src: emb, focus: '' };         // 下一首自带封面优先
     // 相邻歌还没读出歌手时，不知道它用哪套封面，先用当前歌手的另一张
-    if (artistOf(u) === '未知歌手') return fallbackDesc;
+    // （但若“未知歌手”本身设了封面，就按封面来）
+    if (artistOf(u) === '未知歌手' && !hasArtistCover('未知歌手')) {
+      var emb = embeddedCoverFor(u);
+      if (emb) return { src: emb, focus: '' };
+      return fallbackDesc;
+    }
     return coverDescFor(u);
   }
   function coverOfNeighbor(which, fallback) {
@@ -2621,7 +2648,7 @@
     var desc = coverDescFor(curUri);
     var sa = desc.src;
     // 当前歌手的另一张封面：相邻歌还没读出歌手时先拿它顶
-    var otherIdx = embeddedCoverFor(curUri) ? 0 : (1 - (songIndexInList(curUri) % 2));
+    var otherIdx = hasArtistCover(artistOf(curUri)) ? (1 - (songIndexInList(curUri) % 2)) : 0;
     var otherDesc = artistCoverDesc(artistOf(curUri), otherIdx);
     var nextDesc = coverDescOfNeighbor('next', otherDesc);
     var prevDesc = coverDescOfNeighbor('prev', otherDesc);
