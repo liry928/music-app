@@ -424,23 +424,17 @@
   <div class="hero">
     <div class="hero-top">
       <div class="avatar">
-        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>
-        </svg>
+        <svg data-ic="logoMusic"></svg>
       </div>
       <div class="me">
         <div class="nick" id="nickName" onclick="promptNickname()">我的音乐</div>
         <div class="dir">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-          </svg>
+          <svg data-ic="folder"></svg>
           <span id="dirName">未选择文件夹</span>
         </div>
       </div>
       <button class="gear" onclick="openDirSheet()" aria-label="更多">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/>
-        </svg>
+        <svg data-ic="gear"></svg>
       </button>
     </div>
   </div>
@@ -448,7 +442,7 @@
   <div class="sec">
     <div class="sec-head">
       <div class="t">
-        <svg class="ico" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7-4.6-9.3-9.1C1.2 8.6 3.1 5 6.6 5c2 0 3.5 1 5.4 3 1.9-2 3.4-3 5.4-3 3.5 0 5.4 3.6 3.9 6.9C19 16.4 12 21 12 21z"/></svg>
+        <svg class="ico" data-ic="heartFill"></svg>
         所有歌单
       </div>
       <button class="more" onclick="promptNewPlaylist()">＋ 新建</button>
@@ -460,31 +454,31 @@
     <div class="sec-head"><div class="t">个人主页</div></div>
     <div class="card">
       <div class="me-row" onclick="AndroidMusic.checkUpdate()">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/></svg>
+        <svg data-ic="update"></svg>
         <span class="l">检查更新</span><span class="r" id="verRow"></span>
       </div>
       <div class="me-row" onclick="AndroidMusic.pickDirectory()">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        <svg data-ic="folder"></svg>
         <span class="l">音频目录</span><span class="r" id="dirRow">未选择 · 更换</span>
       </div>
       <div class="me-row" onclick="refreshDir(false)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 13.7-5.7L20 8"/><path d="M20 4v4h-4"/><path d="M20 12a8 8 0 0 1-13.7 5.7L4 16"/></svg>
+        <svg data-ic="refreshRow"></svg>
         <span class="l">刷新目录</span><span class="r">重新扫描</span>
       </div>
       <div class="me-row" onclick="manualRestore()">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+        <svg data-ic="restore"></svg>
         <span class="l">从备份恢复</span><span class="r" id="backupRow">music-backup.json</span>
       </div>
       <div class="me-row" onclick="openLogs()">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h7M9 16h7"/></svg>
+        <svg data-ic="log"></svg>
         <span class="l">日志</span><span class="r">查看 / 分享 / 清空</span>
       </div>
       <div class="me-row">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <svg data-ic="clock"></svg>
         <span class="l">听歌时长</span><span class="r" id="listenRow">0 分钟</span>
       </div>
       <div class="me-row" onclick="openAbout()">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+        <svg data-ic="info"></svg>
         <span class="l">关于</span><span class="r">MIT</span>
       </div>
     </div>
@@ -495,13 +489,11 @@
 <div class="page hidden" id="pageList">
   <header class="nav" id="pNav">
     <button class="nav-back" onclick="navBack()" aria-label="返回">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M15 5l-7 7 7 7"/>
-      </svg>
+      <svg data-ic="back"></svg>
     </button>
     <div class="nav-title" id="navTitle"></div>
     <button class="nav-more" id="navMore" onclick="openPlaylistMenu()" aria-label="歌单菜单">
-      <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2.3"/><circle cx="12" cy="12" r="2.3"/><circle cx="19" cy="12" r="2.3"/></svg>
+      <svg data-ic="moreDots"></svg>
     </button>
   </header>
 
@@ -511,27 +503,18 @@
       <div class="cover-card layer-middle"></div>
       <img class="cover-card main" id="bigCover" src="cover_s.jpg" alt="歌单封面">
       <span class="cover-edit" aria-label="更换歌单封面" onclick="event.stopPropagation();pickPlCover()">
-        <svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
-          <circle cx="100" cy="100" r="85" fill="rgba(80,84,92,.55)"/>
-          <circle cx="100" cy="100" r="75" fill="none" stroke="#f7f7f9" stroke-width="8"/>
-          <circle cx="100" cy="67" r="9.5" fill="#f7f7f9"/>
-          <rect x="91" y="83" width="18" height="50" rx="2.5" fill="#f7f7f9"/>
-        </svg>
+        <svg data-ic="coverEdit"></svg>
       </span>
     </div>
     <h1 class="pl-name" id="plName"></h1>
     <p class="pl-from" id="plFrom"></p>
     <div class="hero-actions">
       <button class="hero-act" onclick="sharePlaylist()">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 3v13"/><path d="M7 8l5-5 5 5"/><path d="M5 15v4a1 1 0 001 1h12a1 1 0 001-1v-4"/>
-        </svg>
+        <svg data-ic="share"></svg>
         <span>分享</span>
       </button>
       <button class="hero-act" onclick="downloadPlaylist()">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 3v12"/><path d="M7 12l5 5 5-5"/><path d="M5 21h14"/>
-        </svg>
+        <svg data-ic="download"></svg>
         <span>下载</span>
       </button>
     </div>
@@ -539,33 +522,23 @@
 
   <div class="toolbar">
     <button class="play-pill" id="btnPlayPill" onclick="playCurrentList()" aria-label="播放">
-      <svg viewBox="0 0 24 24" fill="currentColor">
-        <path d="M9.2 7.4c0-.8.9-1.3 1.6-.9l6.1 3.8c.7.4.7 1.4 0 1.8l-6.1 3.8c-.7.4-1.6-.1-1.6-.9z"/>
-      </svg>
+      <svg data-ic="playRound"></svg>
     </button>
     <span class="count" id="plCount"></span>
     <div class="tools">
       <button onclick="openSearch()" aria-label="搜索">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
-        </svg>
+        <svg data-ic="search"></svg>
       </button>
       <button onclick="toast('排序方式下一步再定')" aria-label="排序">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M7 4v16"/><path d="M4 7l3-3 3 3"/><path d="M17 20V4"/><path d="M14 17l3 3 3-3"/>
-        </svg>
+        <svg data-ic="sort"></svg>
       </button>
       <button onclick="enterBatch()" aria-label="批量操作">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.5 1.5L7.5 5"/><path d="M3.5 12l1.5 1.5L7.5 11"/><path d="M3.5 18l1.5 1.5L7.5 17"/>
-        </svg>
+        <svg data-ic="filter"></svg>
       </button>
     </div>
     <div class="search-box" id="searchBox">
       <div class="search-field">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-          <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
-        </svg>
+        <svg data-ic="search"></svg>
         <input id="searchInput" type="search" placeholder="请输入歌曲名或歌手名" autocomplete="off" oninput="onSearchInput(this)">
       </div>
       <button class="search-cancel" onclick="closeSearch()">取消</button>
@@ -581,36 +554,25 @@
   <div id="listBody"></div>
 
   <div class="mini-fab" id="miniFab" onclick="openPlayer()" style="display:none">
-    <img class="mini-disc" id="miniDisc" src="cover_c.webp" alt="当前歌曲封面">
+    <img class="mini-disc" id="miniDisc" alt="当前歌曲封面">
   </div>
   <button class="locate-btn" onclick="scrollListToCurrent(true)" aria-label="定位当前歌曲">
-    <svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
-      <g fill="none" stroke="#2EAEDF" stroke-width="12">
-        <circle cx="100" cy="100" r="46" stroke-linecap="round" stroke-dasharray="45 27.3" transform="rotate(17 100 100)"/>
-      </g>
-      <circle cx="100" cy="100" r="23" fill="#2EAEDF"/>
-    </svg>
+    <svg data-ic="locate"></svg>
   </button>
 </div>
 
 <!-- 批量操作栏：下一首播放、添加、删除 -->
 <div class="batchbar" id="batchBar">
   <button class="bb-act" id="batchNextPlay" onclick="batchNextPlay()" disabled>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M3 6h10M3 12h10M3 18h7"/><path d="M15 9l4 3-4 3z" fill="currentColor" stroke="none"/><path d="M21 6v12" stroke-width="2.4"/>
-    </svg>
+    <svg data-ic="batchNext"></svg>
     <span>下一首播放</span>
   </button>
   <button class="bb-act" id="batchAddTo" onclick="batchAddTo()" disabled>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M3 7h11M3 12h11M3 17h7"/><path d="M18 10v8M14 14h8"/>
-    </svg>
+    <svg data-ic="batchAdd"></svg>
     <span>添加</span>
   </button>
   <button class="bb-act danger" id="batchDelete" onclick="batchDelete()" disabled>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/>
-    </svg>
+    <svg data-ic="batchDelete"></svg>
     <span>删除</span>
   </button>
 </div>
@@ -618,22 +580,20 @@
 <!-- 迷你播放条 -->
 <div class="mini" id="mini">
   <div class="cv">
-    <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>
-    </svg>
+    <svg data-ic="logoMusic"></svg>
   </div>
   <div class="info" onclick="openPlayer()">
     <div class="nm" id="nowTitle">未播放</div>
     <div class="sb" id="nowSub">选择音频文件夹开始播放</div>
   </div>
   <button aria-label="上一首" onclick="cmd('prev','')">
-    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>
+    <svg data-ic="miniPrev"></svg>
   </button>
   <button class="big" id="playBtn" aria-label="播放/暂停" onclick="cmd('playPause','')">
-    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+    <svg data-ic="playTriangle"></svg>
   </button>
   <button aria-label="下一首" onclick="cmd('next','')">
-    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>
+    <svg data-ic="miniNext"></svg>
   </button>
 </div>
 
@@ -641,9 +601,7 @@
 <div class="pp" id="playerPage">
   <div class="pp-top">
     <button class="pp-icon-btn pp-back" onclick="closePlayer()" aria-label="返回">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M6 9l6 6 6-6"/>
-      </svg>
+      <svg data-ic="ppBack"></svg>
     </button>
     <div class="pp-title-block">
       <h1 id="ppTitle"><span class="ttl-row" id="ppTitleRow"><span class="ttl" id="ppTitleText">未播放</span></span></h1>
@@ -655,28 +613,22 @@
     <div class="pp-disc-base"><div class="pp-disc-center"><div class="pp-disc-hub"></div></div></div>
     <div class="pp-cover-stage">
       <div class="pp-cover-track" id="coverTrack">
-        <div class="pp-cover-side left" id="slotPrev"><img id="coverPrev" src="cover_c.webp" alt="" draggable="false"></div>
+        <div class="pp-cover-side left" id="slotPrev"><img id="coverPrev" alt="" draggable="false"></div>
         <div class="pp-cover-ring" id="coverRing">
-          <img class="pp-cover" id="playerCover" src="cover_c.webp" alt="封面" draggable="false">
+          <img class="pp-cover" id="playerCover" alt="封面" draggable="false">
         </div>
-        <div class="pp-cover-side right" id="slotNext"><img id="coverNext" src="cover_c.webp" alt="" draggable="false"></div>
+        <div class="pp-cover-side right" id="slotNext"><img id="coverNext" alt="" draggable="false"></div>
       </div>
     </div>
     <div class="pp-side-actions">
       <button class="pp-icon-btn" onclick="shareCurrent()" aria-label="分享">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 3v13"/><path d="M7 8l5-5 5 5"/><path d="M5 15v4a1 1 0 001 1h12a1 1 0 001-1v-4"/>
-        </svg>
+        <svg data-ic="share"></svg>
       </button>
       <button class="pp-icon-btn" id="ppLike" onclick="toggleLike()" aria-label="喜欢">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 20s-7-4.6-9.2-9A5.4 5.4 0 0112 6.6 5.4 5.4 0 0121.2 11C19 15.4 12 20 12 20z"/>
-        </svg>
+        <svg data-ic="heart"></svg>
       </button>
       <button class="pp-icon-btn" onclick="openMoreSheet()" aria-label="更多">
-        <svg viewBox="0 0 24 24" fill="currentColor">
-          <circle cx="5" cy="12" r="2.3"/><circle cx="12" cy="12" r="2.3"/><circle cx="19" cy="12" r="2.3"/>
-        </svg>
+        <svg data-ic="moreDots"></svg>
       </button>
     </div>
   </div>
@@ -693,44 +645,25 @@
 
   <div class="pp-controls">
     <button class="pp-ctrl pp-side-btn" onclick="switchTrack('prev')" aria-label="上一首">
-      <svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round">
-        <rect x="6" y="6.5" width="3.2" height="11" rx="1.6"/>
-        <path d="M17.2 7.4c0-.7-.8-1.1-1.4-.7l-6.2 4.3c-.6.4-.6 1.3 0 1.7l6.2 4.3c.6.4 1.4 0 1.4-.7z"/>
-      </svg>
+      <svg data-ic="ppPrev"></svg>
     </button>
     <button class="pp-ctrl pp-main-btn" id="ppPlay" onclick="cmd('playPause','')" aria-label="播放/暂停">
-      <svg id="ppIconPlay" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round">
-        <path d="M9.2 7.4c0-.8.9-1.3 1.6-.9l6.1 3.8c.7.4.7 1.4 0 1.8l-6.1 3.8c-.7.4-1.6-.1-1.6-.9z"/>
-      </svg>
-      <svg id="ppIconPause" viewBox="0 0 24 24" fill="currentColor" style="display:none">
-        <rect x="7.2" y="6" width="3.4" height="12" rx="1.7"/><rect x="13.4" y="6" width="3.4" height="12" rx="1.7"/>
-      </svg>
+      <svg id="ppIconPlay" data-ic="playRound"></svg>
+      <svg id="ppIconPause" style="display:none" data-ic="pauseBars"></svg>
     </button>
     <button class="pp-ctrl pp-side-btn" onclick="switchTrack('next')" aria-label="下一首">
-      <svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round">
-        <rect x="14.8" y="6.5" width="3.2" height="11" rx="1.6"/>
-        <path d="M6.8 7.4c0-.7.8-1.1 1.4-.7l6.2 4.3c.6.4.6 1.3 0 1.7l-6.2 4.3c-.6.4-1.4 0-1.4-.7z"/>
-      </svg>
+      <svg data-ic="ppNext"></svg>
     </button>
   </div>
 
   <div class="pp-bottom-row">
     <button class="pp-icon-btn" id="modeBtn" onclick="cycleMode()" aria-label="播放模式">
-      <svg id="ppModeOrder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M4.5 12a7.5 7.5 0 0113-5.1"/><path d="M18.5 3.5v3.2h-3.2"/><path d="M19.5 12a7.5 7.5 0 01-13 5.1"/><path d="M5.5 20.5v-3.2h3.2"/>
-      </svg>
-      <svg id="ppModeSingle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none">
-        <path d="M4.5 12a7.5 7.5 0 0113-5.1"/><path d="M18.5 3.5v3.2h-3.2"/><path d="M19.5 12a7.5 7.5 0 01-13 5.1"/><path d="M5.5 20.5v-3.2h3.2"/>
-        <text x="12" y="16" font-size="9.5" fill="currentColor" stroke="none" font-weight="700" text-anchor="middle">1</text>
-      </svg>
-      <svg id="ppModeShuffle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none">
-        <path d="M16 4h4v4"/><path d="M4 20L20 4"/><path d="M20 16v4h-4"/><path d="M15 15l5 5"/><path d="M4 4l5 5"/>
-      </svg>
+      <svg id="ppModeOrder" data-ic="modeLoop"></svg>
+      <svg id="ppModeSingle" style="display:none" data-ic="modeSingle"></svg>
+      <svg id="ppModeShuffle" style="display:none" data-ic="modeShuffle"></svg>
     </button>
     <button class="pp-icon-btn" onclick="openQueueSheet()" aria-label="播放列表">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-        <path d="M4 6h16M4 12h16M4 18h16"/>
-      </svg>
+      <svg data-ic="queue"></svg>
     </button>
   </div>
 </div>
@@ -746,9 +679,7 @@
     </div>
     <div class="pp-sheet-tools">
       <button class="pp-icon-btn" id="ppClearBtn" onclick="clearQueue()" aria-label="清空列表">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/>
-        </svg>
+        <svg data-ic="trash"></svg>
       </button>
     </div>
   </div>
@@ -802,25 +733,8 @@
 
 <div class="toast" id="toast"></div>
 
+<script src="icons.js"></script>
 <script>
-  var ICONS = {
-    next: '<path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>',
-    listplus: '<path d="M4 6h16M4 12h16M4 18h10"/><path d="M19 15v6M16 18h6"/>',
-    trash: '<path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/>',
-    batch: '<rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
-    play: '<circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/>',
-    rename: '<path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
-    music: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
-    folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
-    refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/>',
-    info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>',
-    heart: '<path d="M12 20s-7-4.6-9.2-9A5.4 5.4 0 0112 6.6 5.4 5.4 0 0121.2 11C19 15.4 12 20 12 20z"/>'
-  };
-  function ic(name) {
-    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + ICONS[name] + '</svg>';
-  }
-  var ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
-  var ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>';
   var MODE_NAMES = { sequence: '顺序播放', single: '单曲循环', shuffle: '随机播放' };
   var MODE_ORDER = ['sequence', 'single', 'shuffle'];
 
@@ -1385,8 +1299,6 @@
 
   // ==================== 列表 ====================
   // 列表一律用 sid 标识歌曲；sid 对应的文件失效时显示为不可播放
-  var CHECK_SMALL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 6.5"/></svg>';
-  var ICON_MORE = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2.3"/><circle cx="12" cy="12" r="2.3"/><circle cx="19" cy="12" r="2.3"/></svg>';
   var EQ_BARS = '<span class="eq"><span></span><span></span><span></span></span>';
 
   function songRow(sid, opts) {
@@ -2393,7 +2305,7 @@
   function coverPairFor(artist) {
     var v = artistCovers[artist];
     if (v && (v.c1 || v.c2)) return [v.c1 || v.c2, v.c2 || v.c1];
-    return ['cover_c.webp', 'cover_c.webp'];
+    return [MUSIC_DEFAULT_COVER, MUSIC_DEFAULT_COVER];
   }
   function songIndexInList(uri) {
     var i = base.indexOf(uri);
@@ -2430,7 +2342,7 @@
   // 自带封面由原生层裁成圆形 webp（透明角）后以 data:image/webp 传进来，也不用再裁
   function needsClip(src) {
     if (!src) return false;
-    if (src === 'cover_c.webp') return false;
+    if (src === MUSIC_DEFAULT_COVER) return false;
     if (src.indexOf('data:image/webp') === 0) return false;
     return true;
   }
@@ -2779,7 +2691,7 @@
   }
 
   // 预加载默认封面，避免切歌时首次解码
-  (function() { var a = new Image(); a.src = 'cover_c.webp'; })();
+  (function() { var a = new Image(); a.src = MUSIC_DEFAULT_COVER; })();
 
   function openPlayer() {
     if (!curUri) { toast('还没有播放歌曲'); return; }
@@ -2818,7 +2730,6 @@
     sh.className = 'pp-sheet';
     setTimeout(function(){ if (!ppQueueOpen) sh.style.visibility = 'hidden'; }, 320);
   }
-  var ICON_TRASH_SMALL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/></svg>';
   function ppItemHtml(idxHtml, uri, name, active, onTap, delAct) {
     return '<div class="pp-song-item' + (active ? ' active' : '') + '" onclick="' + onTap + '">' +
       idxHtml +
