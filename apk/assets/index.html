@@ -471,6 +471,10 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 13.7-5.7L20 8"/><path d="M20 4v4h-4"/><path d="M20 12a8 8 0 0 1-13.7 5.7L4 16"/></svg>
         <span class="l">刷新目录</span><span class="r">重新扫描</span>
       </div>
+      <div class="me-row" onclick="manualRestore()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+        <span class="l">从备份恢复</span><span class="r" id="backupRow">music-backup.json</span>
+      </div>
       <div class="me-row" onclick="openLogs()">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h7M9 16h7"/></svg>
         <span class="l">日志</span><span class="r">查看 / 分享 / 清空</span>
@@ -1046,11 +1050,99 @@
     }
   }
 
+  // ==================== 备份 / 恢复（music-backup.json 在音频文件夹根目录） ====================
+  function readBackupJson() {
+    var raw = '';
+    try { raw = AndroidMusic.readBackup ? AndroidMusic.readBackup() : ''; } catch(e) { raw = ''; }
+    if (!raw) return null;
+    try {
+      var b = JSON.parse(raw);
+      if (!b || typeof b !== 'object') return null;
+      if (!(b.app === 'music' || b.version || b.playlists || b.stats || b.nickname)) return null;
+      return { raw: raw, data: b };
+    } catch(e) { return null; }
+  }
+  // 本地有没有用户数据：只有空「喜欢」歌单算没有
+  function localDataEmpty() {
+    if (nickname && nickname !== '我的音乐') return false;
+    for (var i = 0; i < playlists.length; i++) {
+      if (playlists[i].sids && playlists[i].sids.length) return false;
+    }
+    return true;
+  }
+  function holdBackup(on) {
+    try { if (AndroidMusic.holdBackup) AndroidMusic.holdBackup(!!on); } catch(e) {}
+  }
+  function backupTimeText(ms) {
+    try {
+      var d = new Date(Number(ms) || 0);
+      if (!d.getTime()) return '';
+      function p2(n) { return (n < 10 ? '0' : '') + n; }
+      return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' +
+        p2(d.getHours()) + ':' + p2(d.getMinutes());
+    } catch(e) { return ''; }
+  }
+  function restoreFromBackup(raw) {
+    var res = null;
+    try { res = JSON.parse(AndroidMusic.restoreBackup ? AndroidMusic.restoreBackup(raw) : '{}'); } catch(e) { res = null; }
+    if (!res || !res.ok) { toast('恢复失败'); return false; }
+    var st = {};
+    try { st = JSON.parse(AndroidMusic.getState() || '{}'); } catch(e) {}
+    playlists = st.playlists || [];
+    nickname = st.nickname || '我的音乐';
+    ensureFav();
+    loadPlaylistCovers();
+    loadArtistCovers();
+    renderHome();
+    if (page !== 'home') renderListPage();
+    updateListenTime();
+    updatePlayer();
+    saveUi();
+    var nm = document.getElementById('nickName');
+    if (nm) nm.textContent = nickname || '我的音乐';
+    toast('已从备份恢复：' + (res.playlists || 0) + ' 个歌单、' + (res.songs || 0) + ' 首歌');
+    return true;
+  }
+  function askRestoreBackup(bk) {
+    var d = bk.data || {};
+    var when = backupTimeText(d.savedAt);
+    var n = (d.playlists || []).length;
+    var body = '<p>音频文件夹里发现了备份' + (when ? '（' + esc(when) + '）' : '') +
+      '，包含 ' + n + ' 个歌单。</p><p>恢复会用备份覆盖当前歌单、喜欢、封面和播放统计。</p>';
+    openModal('发现备份', body, '覆盖并恢复', function(){
+      holdBackup(false);
+      restoreFromBackup(bk.raw);
+      return true;
+    });
+  }
+  // 手工恢复：确认后覆盖
+  function manualRestore() {
+    var bk = readBackupJson();
+    if (!bk) { toast('音频文件夹里没有找到备份'); return; }
+    var d = bk.data || {};
+    var when = backupTimeText(d.savedAt);
+    var body = '<p>备份在音频文件夹里' + (when ? '（保存于 ' + esc(when) + '）' : '') + '。</p>' +
+      '<p>恢复会用备份覆盖当前歌单、喜欢、封面和播放统计。</p>';
+    holdBackup(true);
+    openModal('从备份恢复', body, '覆盖并恢复', function(){
+      holdBackup(false);
+      restoreFromBackup(bk.raw);
+      return true;
+    });
+  }
+
   window.__onDirChosen = function(name) {
     setDirName(name || '已选文件夹');
     openPlId = null;
     showPage('home');
+    var bk = readBackupJson();
+    var had = !localDataEmpty();
+    // 本地已有数据时，先挡住扫描后的自动备份，免得回答前就把备份覆盖掉
+    if (bk && had) holdBackup(true);
     refreshDir(false);
+    if (!bk) return;
+    if (!had) restoreFromBackup(bk.raw);   // 重装后本地是空的，直接恢复
+    else askRestoreBackup(bk);
   };
 
   // 旧歌单（uris）→ sid；按当前扫描结果解析，解析不到的先记为 old:<uri> 等下次扫描认回
@@ -1477,11 +1569,16 @@
 
   // ==================== 顶部大封面 / 分享下载 / 播放按钮 ====================
   function pickPlCover() {
-    if (!AndroidMusic.pickPlaylistCover) { toast('当前版本不支持'); return; }
     var key = page === 'all' ? 'all' : openPlId;
     if (!key) return;
-    try { AndroidMusic.pickPlaylistCover(key); }
-    catch (e) { toast('无法选择图片'); }
+    if (!AndroidMusic.setPlaylistCoverRel) { toast('当前版本不支持'); return; }
+    openImagePicker('歌单封面', function(rel) {
+      var ok = '';
+      try { ok = AndroidMusic.setPlaylistCoverRel(key, rel); } catch(e) { ok = ''; }
+      if (ok !== '1') { toast('保存封面失败'); return; }
+      window.__onPlaylistCoversChanged && window.__onPlaylistCoversChanged();
+      toast('封面已设置');
+    });
   }
   function loadPlaylistCovers() {
     try {
@@ -1819,6 +1916,7 @@
       esc(dirNameText || '未选择文件夹') + '</div></div>', [
       { icon: 'folder', label: '更换音频目录', act: "doMenu('changeDir')" },
       { icon: 'refresh', label: '刷新目录', act: "doMenu('refreshDir')" },
+      { icon: 'refresh', label: '从备份恢复', act: "doMenu('restoreBackup')" },
       { icon: 'info', label: '关于', act: "doMenu('about')" }
     ]);
   }
@@ -1894,6 +1992,7 @@
     else if (action === 'delete') deletePlaylist();
     else if (action === 'changeDir') AndroidMusic.pickDirectory();
     else if (action === 'refreshDir') refreshDir(false);
+    else if (action === 'restoreBackup') manualRestore();
     else if (action === 'about') openAbout();
   }
 
@@ -1915,6 +2014,41 @@
     ];
     openSheet('<div class="cv">' + ic('music') + '</div><div class="hinfo"><div class="nm">更多</div>' +
       '<div class="sb">' + esc(curTitle || '') + '</div></div>', rows);
+  }
+
+  // ==================== 音频文件夹里的图片（封面只记相对路径） ====================
+  var imagePickCb = null;
+  var imagePickList = [];
+  function cancelImagePick() {
+    imagePickCb = null;
+    closeSheet();
+  }
+  function chooseFolderImage(i) {
+    var it = imagePickList[i];
+    var cb = imagePickCb;
+    if (!it || !cb) return;
+    imagePickCb = null;
+    closeSheet();
+    cb(it.rel);
+  }
+  function openImagePicker(title, cb) {
+    if (!AndroidMusic.listImages) { toast('当前版本不支持'); return; }
+    var list = [];
+    try { list = JSON.parse(AndroidMusic.listImages() || '[]'); } catch(e) { list = []; }
+    if (!list || !list.length) { toast('音频文件夹里没有图片'); return; }
+    imagePickList = list;
+    imagePickCb = cb;
+    var h = '<div class="hd"><div class="cv">' + ic('music') + '</div><div class="hinfo">' +
+      '<div class="nm">' + esc(title) + '</div><div class="sb">音频文件夹里的图片，共 ' + list.length + ' 张</div></div></div>';
+    for (var i = 0; i < list.length; i++) {
+      h += '<div class="opt" onclick="chooseFolderImage(' + i + ')">' + ic('music') +
+        '<span>' + esc(list[i].rel) + '</span></div>';
+    }
+    h += '<div class="cancel" onclick="cancelImagePick()">取消</div>';
+    document.getElementById('sheetBody').innerHTML = h;
+    document.getElementById('sheetMask').className = 'sheet-mask show';
+    document.getElementById('sheet').className = 'sheet show';
+    sheetOpen = true;
   }
 
   // ==================== 歌手封面 ====================
@@ -1997,9 +2131,17 @@
       });
   }
   function pickArtistCover(artist, slot) {
-    if (!AndroidMusic.pickArtistCover) { toast('当前版本不支持'); return; }
-    try { AndroidMusic.pickArtistCover(artist, slot); }
-    catch(e) { toast('无法选择图片'); }
+    if (!AndroidMusic.setArtistCoverRel) { toast('当前版本不支持'); return; }
+    var wasOpen = artistCoverSheetOpen;
+    openImagePicker('歌手封面 · ' + artist, function(rel) {
+      var ok = '';
+      try { ok = AndroidMusic.setArtistCoverRel(artist, slot, rel); } catch(e) { ok = ''; }
+      if (ok !== '1') { toast('保存封面失败'); return; }
+      loadArtistCovers();
+      if (wasOpen) openArtistCoverSheet();
+      if (!coverBusy) updateCoverImages();
+      updateMiniFab();
+    });
   }
   window.__onArtistCoversChanged = function() {
     loadArtistCovers();
@@ -2251,7 +2393,7 @@
   function coverPairFor(artist) {
     var v = artistCovers[artist];
     if (v && (v.c1 || v.c2)) return [v.c1 || v.c2, v.c2 || v.c1];
-    return ['cover_c.webp', 'cover2_c.webp'];
+    return ['cover_c.webp', 'cover_c.webp'];
   }
   function songIndexInList(uri) {
     var i = base.indexOf(uri);
@@ -2288,7 +2430,7 @@
   // 自带封面由原生层裁成圆形 webp（透明角）后以 data:image/webp 传进来，也不用再裁
   function needsClip(src) {
     if (!src) return false;
-    if (src === 'cover_c.webp' || src === 'cover2_c.webp') return false;
+    if (src === 'cover_c.webp') return false;
     if (src.indexOf('data:image/webp') === 0) return false;
     return true;
   }
@@ -2636,8 +2778,8 @@
     cmd(which, '');
   }
 
-  // 预加载默认两张封面，避免切歌时首次解码
-  (function() { var a = new Image(); a.src = 'cover_c.webp'; var b = new Image(); b.src = 'cover2_c.webp'; })();
+  // 预加载默认封面，避免切歌时首次解码
+  (function() { var a = new Image(); a.src = 'cover_c.webp'; })();
 
   function openPlayer() {
     if (!curUri) { toast('还没有播放歌曲'); return; }
@@ -2766,6 +2908,7 @@
     document.getElementById('modalGeneric').className = 'modal-overlay show';
   }
   function closeModal() {
+    holdBackup(false);
     document.getElementById('modalGeneric').className = 'modal-overlay';
     gHandler = null;
   }

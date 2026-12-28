@@ -822,6 +822,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void saveState(String json) {
             prefs.edit().putString("ui_state", json == null ? "{}" : json).apply();
+            BackupStore.scheduleWrite(MainActivity.this);
         }
 
         @JavascriptInterface
@@ -1020,11 +1021,23 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String getPlaylistCovers() {
             try {
-                JSONObject map = readPlaylistCoverMap();
                 JSONObject out = new JSONObject();
+                // 新方式：封面记的是相对音频文件夹的路径，按路径读原图
+                JSONObject relMap = readJsonMap(BackupStore.PREF_PL_COVER_REL);
+                java.util.Iterator<String> rit = relMap.keys();
+                while (rit.hasNext()) {
+                    String id = rit.next();
+                    String rel = relMap.optString(id, "");
+                    if (rel.isEmpty()) continue;
+                    String data = dataUriOfRel(rel, null);
+                    if (!data.isEmpty()) out.put(id, data);
+                }
+                // 旧方式：升级前设在应用私有目录里的副本，原样保留
+                JSONObject map = readPlaylistCoverMap();
                 java.util.Iterator<String> it = map.keys();
                 while (it.hasNext()) {
                     String id = it.next();
+                    if (out.has(id)) continue;
                     String fn = map.optString(id, "");
                     if (fn.isEmpty() || fn.contains("/") || fn.contains("..")) continue;
                     File f = new File(coverDir(), fn);
@@ -1054,6 +1067,36 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String readBackup() {
+            return BackupStore.readBackup(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String restoreBackup(String json) {
+            return BackupStore.restore(MainActivity.this, json);
+        }
+
+        @JavascriptInterface
+        public String listImages() {
+            return BackupStore.listImages(MainActivity.this).toString();
+        }
+
+        @JavascriptInterface
+        public String setPlaylistCoverRel(String id, String rel) {
+            return savePlaylistCoverRel(id, rel);
+        }
+
+        @JavascriptInterface
+        public String setArtistCoverRel(String artist, int slot, String rel) {
+            return saveArtistCoverRel(artist, slot, rel);
+        }
+
+        @JavascriptInterface
+        public void holdBackup(boolean hold) {
+            BackupStore.hold(MainActivity.this, hold);
+        }
+
+        @JavascriptInterface
         public void shareText(final String text, final String subject) {
             runOnUiThread(new Runnable() {
                 @Override
@@ -1074,6 +1117,94 @@ public class MainActivity extends Activity {
 
     private File coverDir() { return new File(getFilesDir(), "covers"); }
 
+    private JSONObject readJsonMap(String key) {
+        try {
+            String s = prefs.getString(key, "{}");
+            return new JSONObject(s == null ? "{}" : s);
+        } catch (Exception e) {
+            return new JSONObject();
+        }
+    }
+
+    /** 相对音频文件夹的路径 → data URI；找不到返回 ""。 */
+    private String dataUriOfRel(String rel, String fallbackMime) {
+        InputStream in = null;
+        try {
+            Uri u = SongLibrary.get(this).documentUriForRel(rel);
+            if (u == null) return "";
+            in = getContentResolver().openInputStream(u);
+            if (in == null) return "";
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            if (bos.size() == 0) return "";
+            String mime = fallbackMime;
+            String lower = rel.toLowerCase(Locale.US);
+            if (lower.endsWith(".png")) mime = "image/png";
+            else if (lower.endsWith(".webp")) mime = "image/webp";
+            else if (lower.endsWith(".gif")) mime = "image/gif";
+            else if (lower.endsWith(".bmp")) mime = "image/bmp";
+            else if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) mime = "image/jpeg";
+            if (mime == null) mime = "image/jpeg";
+            return "data:" + mime + ";base64," + android.util.Base64.encodeToString(
+                    bos.toByteArray(), android.util.Base64.NO_WRAP);
+        } catch (Exception e) {
+            return "";
+        } finally {
+            try { if (in != null) in.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    /** 歌单封面改用音频文件夹里的图片：只记相对路径。 */
+    private String savePlaylistCoverRel(String id, String rel) {
+        if (id == null || id.isEmpty() || rel == null || rel.isEmpty()) return "";
+        try {
+            if (SongLibrary.get(this).documentUriForRel(rel) == null) return "";
+            JSONObject relMap = readJsonMap(BackupStore.PREF_PL_COVER_REL);
+            relMap.put(id, rel);
+            prefs.edit().putString(BackupStore.PREF_PL_COVER_REL, relMap.toString()).apply();
+            JSONObject legacy = readPlaylistCoverMap();
+            if (legacy.has(id)) {
+                deleteCoverFile(legacy.optString(id, ""));
+                legacy.remove(id);
+                writePlaylistCoverMap(legacy);
+            }
+            BackupStore.scheduleWrite(this);
+            AppLog.i("Cover", "已记录歌单封面路径 " + id + " -> " + rel);
+            return "1";
+        } catch (Exception e) {
+            AppLog.e("Cover", "保存歌单封面路径失败: " + e, e);
+            return "";
+        }
+    }
+
+    /** 歌手封面改用音频文件夹里的图片：只记相对路径。 */
+    private String saveArtistCoverRel(String artist, int slot, String rel) {
+        if (artist == null || artist.isEmpty() || rel == null || rel.isEmpty() || slot < 1 || slot > 2) return "";
+        try {
+            if (SongLibrary.get(this).documentUriForRel(rel) == null) return "";
+            JSONObject relMap = readJsonMap(BackupStore.PREF_ARTIST_COVER_REL);
+            JSONObject v = relMap.optJSONObject(artist);
+            if (v == null) { v = new JSONObject(); relMap.put(artist, v); }
+            v.put("c" + slot, rel);
+            prefs.edit().putString(BackupStore.PREF_ARTIST_COVER_REL, relMap.toString()).apply();
+            JSONObject legacy = readCoverMap();
+            JSONObject lv = legacy.optJSONObject(artist);
+            if (lv != null) {
+                String oldFn = lv.optString("c" + slot, "");
+                if (!oldFn.isEmpty()) { deleteCoverFile(oldFn); lv.remove("c" + slot); }
+                writeCoverMap(legacy);
+            }
+            BackupStore.scheduleWrite(this);
+            AppLog.i("Cover", "已记录歌手封面路径 " + artist + " #" + slot + " -> " + rel);
+            return "1";
+        } catch (Exception e) {
+            AppLog.e("Cover", "保存歌手封面路径失败: " + e, e);
+            return "";
+        }
+    }
+
     private JSONObject readCoverMap() {
         try {
             String s = prefs.getString("artist_covers", "{}");
@@ -1086,6 +1217,7 @@ public class MainActivity extends Activity {
 
     private void writeCoverMap(JSONObject map) {
         prefs.edit().putString("artist_covers", map.toString()).apply();
+        BackupStore.scheduleWrite(this);
     }
 
     private void deleteCoverFile(String name) {
@@ -1216,35 +1348,35 @@ public class MainActivity extends Activity {
     /** includeData=true 时把图片转成 data URI 供 WebView 显示。 */
     private String loadArtistCoversJson(boolean includeData) {
         try {
+            JSONObject relMap = readJsonMap(BackupStore.PREF_ARTIST_COVER_REL);
             JSONObject map = readCoverMap();
-            JSONObject result = new JSONObject();
+            java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
+            java.util.Iterator<String> rit = relMap.keys();
+            while (rit.hasNext()) names.add(rit.next());
             java.util.Iterator<String> it = map.keys();
-            while (it.hasNext()) {
-                String artist = it.next();
-                JSONObject v = map.optJSONObject(artist);
+            while (it.hasNext()) names.add(it.next());
+            JSONObject result = new JSONObject();
+            for (String artist : names) {
                 JSONObject out = new JSONObject();
-                if (v != null) {
-                    for (int slot = 1; slot <= 2; slot++) {
-                        String key = "c" + slot;
-                        String fn = v.optString(key, "");
-                        if (includeData && !fn.isEmpty()) {
-                            File f = new File(coverDir(), fn);
-                            if (f.exists()) {
-                                FileInputStream in = new FileInputStream(f);
-                                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-                                byte[] buf = new byte[8192];
-                                int n;
-                                while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-                                in.close();
-                                String b64 = android.util.Base64.encodeToString(bos.toByteArray(), android.util.Base64.NO_WRAP);
-                                out.put(key, "data:image/jpeg;base64," + b64);
-                                continue;
-                            }
-                        }
-                        out.put(key, fn);
+                JSONObject rv = relMap.optJSONObject(artist);
+                JSONObject v = map.optJSONObject(artist);
+                for (int slot = 1; slot <= 2; slot++) {
+                    String key = "c" + slot;
+                    String src = "";
+                    if (rv != null) {
+                        String rel = rv.optString(key, "");
+                        if (!rel.isEmpty()) src = dataUriOfRel(rel, null);
                     }
+                    if (src.isEmpty() && v != null) {
+                        String fn = v.optString(key, "");
+                        if (!fn.isEmpty()) {
+                            File f = new File(coverDir(), fn);
+                            if (f.exists() && f.length() > 0) src = dataUriOf(f, "image/jpeg");
+                        }
+                    }
+                    out.put(key, src);
                 }
-                result.put(artist, out);
+                if (rv != null || v != null) result.put(artist, out);
             }
             return result.toString();
         } catch (Exception e) {
@@ -1324,6 +1456,7 @@ public class MainActivity extends Activity {
 
     private void writePlaylistCoverMap(JSONObject map) {
         prefs.edit().putString("playlist_covers", map.toString()).apply();
+        BackupStore.scheduleWrite(this);
     }
 
     private void savePlaylistCover(Uri uri) {

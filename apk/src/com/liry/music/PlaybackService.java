@@ -409,6 +409,12 @@ public class PlaybackService extends Service {
                 emitState("state");
             } else if ("restore".equals(cmd)) {
                 applyRestore();
+            } else if ("reloadStats".equals(cmd)) {
+                // 恢复备份后重读：直接丢掉内存里的旧统计（不去 saveStats，免得把刚恢复的覆盖回去）
+                playStats.clear();
+                statsDirty = false;
+                loadStats();
+                emitState("stats");
             }
         }
     }

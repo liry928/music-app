@@ -144,6 +144,68 @@ class SongLibrary {
         return "";
     }
 
+    /** 相对音频文件夹的路径（用 / 分隔）；没有记录返回 ""。 */
+    public synchronized String relForSid(String sid) {
+        if (sid == null || sid.isEmpty()) return "";
+        JSONArray songs = songsLocked();
+        for (int i = 0; i < songs.length(); i++) {
+            JSONObject e = songs.optJSONObject(i);
+            if (e != null && sid.equals(e.optString("sid", ""))) return e.optString("rel", "");
+        }
+        return "";
+    }
+
+    /** 相对路径 → sid（优先未失效的）；找不到返回 ""。 */
+    public synchronized String sidForRel(String rel) {
+        if (rel == null || rel.isEmpty()) return "";
+        JSONArray songs = songsLocked();
+        String hit = "";
+        for (int i = 0; i < songs.length(); i++) {
+            JSONObject e = songs.optJSONObject(i);
+            if (e == null || !rel.equals(e.optString("rel", ""))) continue;
+            if (e.optInt("missing", 0) != 1) return e.optString("sid", "");
+            if (hit.isEmpty()) hit = e.optString("sid", "");
+        }
+        return hit;
+    }
+
+    /** 音频文件夹内的相对路径 → 文档 Uri（走已授权的目录树）；路径不存在返回 null。 */
+    public Uri documentUriForRel(String rel) {
+        if (rel == null || rel.isEmpty()) return null;
+        String uriStr = prefs.getString("dir_uri", "");
+        if (uriStr == null || uriStr.isEmpty()) return null;
+        try {
+            Uri treeUri = Uri.parse(uriStr);
+            String docId = DocumentsContract.getTreeDocumentId(treeUri);
+            Uri cur = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId);
+            String[] segs = rel.split("/");
+            for (String seg : segs) {
+                if (seg.isEmpty() || seg.equals("..")) return null;
+                Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(cur, DocumentsContract.getDocumentId(cur));
+                Cursor c = null;
+                Uri hit = null;
+                try {
+                    c = ctx.getContentResolver().query(children, new String[]{
+                            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                            DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null);
+                    while (c != null && c.moveToNext()) {
+                        if (seg.equals(c.getString(1))) {
+                            hit = DocumentsContract.buildDocumentUriUsingTree(cur, c.getString(0));
+                            break;
+                        }
+                    }
+                } finally {
+                    if (c != null) c.close();
+                }
+                if (hit == null) return null;
+                cur = hit;
+            }
+            return cur;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** 封面磁盘缓存键：sid + 大小；找不到 sid 时退回 uri 的哈希。 */
     public synchronized String coverKey(String uri) {
         String sid = sidForUri(uri);
@@ -185,11 +247,13 @@ class SongLibrary {
             try {
                 Uri root = DocumentsContract.buildDocumentUriUsingTree(treeUri,
                         DocumentsContract.getTreeDocumentId(treeUri));
-                List<Uri> dirs = new ArrayList<>();
-                dirs.add(root);
+                List<String[]> dirs = new ArrayList<>();   // {uri, 相对音频文件夹的路径}
+                dirs.add(new String[]{root.toString(), ""});
                 int guard = 0;
                 while (!dirs.isEmpty() && guard++ < 500) {
-                    Uri dir = dirs.remove(0);
+                    String[] di = dirs.remove(0);
+                    Uri dir = Uri.parse(di[0]);
+                    String dirRel = di[1];
                     Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(dir,
                             DocumentsContract.getDocumentId(dir));
                     Cursor c = null;
@@ -215,10 +279,11 @@ class SongLibrary {
                             boolean isDir = DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)
                                     || (mime == null && (flags & DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE) != 0);
                             Uri child = DocumentsContract.buildDocumentUriUsingTree(dir, id);
+                            String rel = dirRel.isEmpty() ? name : dirRel + "/" + name;
                             if (isDir) {
-                                dirs.add(child);
+                                dirs.add(new String[]{child.toString(), rel});
                             } else if (isAudio(name, mime)) {
-                                found.add(new String[]{child.toString(), name, String.valueOf(size)});
+                                found.add(new String[]{child.toString(), name, String.valueOf(size), rel});
                             }
                         }
                     } catch (Exception e) {
@@ -262,6 +327,7 @@ class SongLibrary {
                 try {
                     e.put("name", f[1]);
                     e.put("size", Long.parseLong(f[2]));
+                    e.put("rel", f[3]);
                     e.remove("prevUri");
                     e.put("missing", 0);
                 } catch (Exception ignored) {}
@@ -283,6 +349,7 @@ class SongLibrary {
                 if (cand.size() == 1) {
                     int i = cand.get(0);
                     attach(entries.get(i), f[0], f[1], sz);
+                    try { entries.get(i).put("rel", f[3]); } catch (Exception ignored) {}
                     used[i] = true;
                     seen[i] = true;
                     foundSid[fi] = entries.get(i).optString("sid", "");
@@ -298,6 +365,7 @@ class SongLibrary {
                     }
                     if (pick != null) {
                         attach(entries.get(pick), f[0], f[1], sz);
+                        try { entries.get(pick).put("rel", f[3]); } catch (Exception ignored) {}
                         used[pick] = true;
                         seen[pick] = true;
                         foundSid[fi] = entries.get(pick).optString("sid", "");
@@ -323,6 +391,7 @@ class SongLibrary {
                 }
                 if (pick >= 0) {
                     attach(entries.get(pick), f[0], f[1], sz);
+                    try { entries.get(pick).put("rel", f[3]); } catch (Exception ignored) {}
                     used[pick] = true;
                     seen[pick] = true;
                     foundSid[fi] = entries.get(pick).optString("sid", "");
@@ -336,6 +405,7 @@ class SongLibrary {
                         e.put("uri", f[0]);
                         e.put("name", f[1]);
                         e.put("size", sz);
+                        e.put("rel", f[3]);
                         e.put("fp", fp);
                         e.put("missing", 0);
                     } catch (Exception ignored) {}
@@ -404,6 +474,7 @@ class SongLibrary {
             o.put("uri", e.optString("uri", ""));
             o.put("name", e.optString("name", ""));
             o.put("size", e.optLong("size", 0));
+            o.put("rel", e.optString("rel", ""));
             if (e.has("prevUri") && !e.optString("prevUri", "").isEmpty()) {
                 o.put("prevUri", e.optString("prevUri", ""));
             }

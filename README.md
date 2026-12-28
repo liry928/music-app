@@ -23,6 +23,9 @@ Android 本地音乐播放器（MVP），纯本地播放，无联网上传。
 - 播放统计埋点：后台服务按实际播放时长累计，累计达该曲时长 40% 记一次播放，存入 `play_stats`（`{sid: {毫秒, 次数}}`，按稳定歌曲编号记，改名不丢）；个人主页显示「听歌时长」（全部歌曲累计毫秒折算，向下取整到分钟，如 4893 分钟）
 - 本地日志：更新检查/下载/安装、播放错误、目录扫描、JS 报错写入本地日志；「个人主页 → 日志」可查看、复制、分享、清空
 - 喜欢：内置「喜欢」歌单（固定紧跟「全部歌曲」），详情页红心即加入/移除
+- 备份：自动在音频文件夹根目录维护 `music-backup.json`，记录昵称、自建歌单（按相对路径记歌）、喜欢、歌单/歌手封面的相对路径、播放统计；不存歌曲编号和播放队列
+- 卸载重装后重新授权同一音频文件夹：本地数据为空时自动恢复；本地已有数据会先询问是否用备份覆盖，不静默覆盖
+- 封面图片只记相对音频文件夹的路径，不复制到 App 私有目录；封面改从音频文件夹里的图片中选，找不到图片回退默认封面
 - 检查更新：GitHub Release（API 优先，403 限流时回退 `releases.atom`）；下载直连失败自动切换 gh-proxy 备用通道，校验文件大小与 sha256 后安装
 
 ## 构建
@@ -44,7 +47,7 @@ Android 本地音乐播放器（MVP），纯本地播放，无联网上传。
 - 新功能：升 minor（`1.0 → 1.1`）
 - 优化 / 修 bug：升 patch（`1.0 → 1.0.1`）
 
-版本对照：1.0 = versionCode 1，1.1 = versionCode 2，1.2 = versionCode 3，1.3 = versionCode 4，1.4 = versionCode 5，1.4.1 = versionCode 6，1.4.2 = versionCode 7，1.4.3 = versionCode 8，1.4.4 = versionCode 9，1.4.5 = versionCode 10，1.4.6 = versionCode 11，1.4.7 = versionCode 12，1.4.8 = versionCode 13，1.4.9 = versionCode 14，1.5.0 = versionCode 15，1.5.1 = versionCode 16，1.5.2 = versionCode 17，1.6.0 = versionCode 18，1.6.1 = versionCode 19，1.6.2 = versionCode 20，1.6.3 = versionCode 21，1.6.4 = versionCode 22，1.6.5 = versionCode 23，1.6.6 = versionCode 24。
+版本对照：1.0 = versionCode 1，1.1 = versionCode 2，1.2 = versionCode 3，1.3 = versionCode 4，1.4 = versionCode 5，1.4.1 = versionCode 6，1.4.2 = versionCode 7，1.4.3 = versionCode 8，1.4.4 = versionCode 9，1.4.5 = versionCode 10，1.4.6 = versionCode 11，1.4.7 = versionCode 12，1.4.8 = versionCode 13，1.4.9 = versionCode 14，1.5.0 = versionCode 15，1.5.1 = versionCode 16，1.5.2 = versionCode 17，1.6.0 = versionCode 18，1.6.1 = versionCode 19，1.6.2 = versionCode 20，1.6.3 = versionCode 21，1.6.4 = versionCode 22，1.6.5 = versionCode 23，1.6.6 = versionCode 24，1.6.7 = versionCode 25。
 
 ## 下载
 
