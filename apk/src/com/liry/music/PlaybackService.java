@@ -10,6 +10,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import java.io.File;
+import java.io.InputStream;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -415,6 +417,8 @@ public class PlaybackService extends Service {
                 statsDirty = false;
                 loadStats();
                 emitState("stats");
+            } else if ("refreshArt".equals(cmd)) {
+                refreshArtwork();
             }
         }
     }
@@ -958,10 +962,118 @@ public class PlaybackService extends Service {
 
     // ==================== 通知 / 媒体会话 ====================
 
+    /** 通知封面：手动歌手封面（按 base 下标奇偶选两张） > 内嵌封面 > 内置默认圆盘。 */
+    private Bitmap resolveArtwork(String artist, int index, Bitmap embedded) {
+        String a = artist == null ? "" : artist.trim();
+        if (a.isEmpty()) a = "未知歌手";
+        if (!a.isEmpty()) {
+            boolean c1 = false, c2 = false;
+            try {
+                SharedPreferences sp = getSharedPreferences(PREF_NAME, MODE_PRIVATE);
+                JSONObject relMap = new JSONObject(sp.getString("artist_cover_rels", "{}"));
+                JSONObject rv = relMap.optJSONObject(a);
+                if (rv != null) {
+                    c1 = !rv.optString("c1", "").isEmpty();
+                    c2 = !rv.optString("c2", "").isEmpty();
+                }
+                JSONObject map = new JSONObject(sp.getString("artist_covers", "{}"));
+                JSONObject v = map.optJSONObject(a);
+                if (v != null) {
+                    c1 = c1 || !v.optString("c1", "").isEmpty();
+                    c2 = c2 || !v.optString("c2", "").isEmpty();
+                }
+            } catch (Exception ignored) {}
+            int slot = 0;
+            if (c1 && c2) slot = (index % 2) + 1;
+            else if (c1) slot = 1;
+            else if (c2) slot = 2;
+            if (slot > 0) {
+                Bitmap b = loadArtistCover(a, slot);
+                if (b != null) return b;
+            }
+        }
+        if (embedded != null) return embedded;
+        try { return BitmapFactory.decodeResource(getResources(), R.drawable.cover_default); }
+        catch (Exception e) { return null; }
+    }
+
+    /** 读某歌手某张手动封面，按裁剪位置裁成正方形。 */
+    private Bitmap loadArtistCover(String artist, int slot) {
+        Bitmap bm = null;
+        try {
+            SharedPreferences sp = getSharedPreferences(PREF_NAME, MODE_PRIVATE);
+            String rel = "";
+            try {
+                JSONObject relMap = new JSONObject(sp.getString("artist_cover_rels", "{}"));
+                JSONObject rv = relMap.optJSONObject(artist);
+                if (rv != null) rel = rv.optString("c" + slot, "");
+            } catch (Exception ignored) {}
+            if (!rel.isEmpty()) {
+                Uri u = SongLibrary.get(this).documentUriForRel(rel);
+                InputStream in = null;
+                try {
+                    if (u != null) in = getContentResolver().openInputStream(u);
+                    if (in != null) bm = BitmapFactory.decodeStream(in);
+                } catch (Exception ignored) {
+                } finally {
+                    if (in != null) try { in.close(); } catch (Exception ignored) {}
+                }
+            }
+            if (bm == null) {
+                try {
+                    JSONObject map = new JSONObject(sp.getString("artist_covers", "{}"));
+                    JSONObject v = map.optJSONObject(artist);
+                    String fn = v == null ? "" : v.optString("c" + slot, "");
+                    if (!fn.isEmpty() && !fn.contains("/") && !fn.contains("..")) {
+                        File f = new File(new File(getFilesDir(), "covers"), fn);
+                        if (f.exists() && f.length() > 0) bm = BitmapFactory.decodeFile(f.getAbsolutePath());
+                    }
+                } catch (Exception ignored) {}
+            }
+        } catch (Exception ignored) {}
+        if (bm == null) return null;
+        float fx = 50, fy = 50;
+        try {
+            SharedPreferences sp = getSharedPreferences(PREF_NAME, MODE_PRIVATE);
+            JSONObject fo = new JSONObject(sp.getString("artist_cover_focus", "{}"));
+            JSONObject fv = fo.optJSONObject(artist);
+            String foc = fv == null ? "" : fv.optString("c" + slot, "");
+            String[] parts = foc.split(",");
+            if (parts.length == 2) {
+                fx = Float.parseFloat(parts[0].trim());
+                fy = Float.parseFloat(parts[1].trim());
+            }
+        } catch (Exception ignored) {}
+        int w = bm.getWidth(), h = bm.getHeight();
+        int side = Math.min(w, h);
+        int left = Math.round((w - side) * Math.max(0, Math.min(100, fx)) / 100f);
+        int top = Math.round((h - side) * Math.max(0, Math.min(100, fy)) / 100f);
+        Bitmap sq;
+        try { sq = Bitmap.createBitmap(bm, left, top, side, side); }
+        catch (Exception e) { sq = bm; }
+        if (sq != bm) bm.recycle();
+        if (sq.getWidth() > 512) {
+            Bitmap sc = Bitmap.createScaledBitmap(sq, 512, 512, true);
+            if (sc != sq) sq.recycle();
+            return sc;
+        }
+        return sq;
+    }
+
+    /** 手动封面改了：重新读一遍并刷新通知。 */
+    private void refreshArtwork() {
+        if (curUri.isEmpty()) return;
+        metaUri = "";
+        artUri = "";
+        updateMetadata();
+        updateNotification();
+    }
+
     private void updateMetadata() {
         if (session == null) return;
         final String uriAt = curUri;
         final String titleAt = curTitle;
+        final int idxAt = baseUris.indexOf(uriAt) >= 0 ? baseUris.indexOf(uriAt) : Math.max(0, baseIndex);
         // 切到新歌：先清掉上一首的歌手，避免通知/会话里短暂显示上一首的歌手
         if (!uriAt.equals(metaUri)) {
             artist = "";
@@ -1017,7 +1129,8 @@ public class PlaybackService extends Service {
                 }
                 final String ft = t == null ? "" : t.trim();
                 final String fa = a == null ? "" : a.trim();
-                final Bitmap fart = art;
+                // 封面顺序与页面一致：手动歌手封面 > 歌曲内嵌 > 内置默认圆盘
+                final Bitmap fart = resolveArtwork(fa, idxAt, art);
                 handler.post(new Runnable() {
                     @Override
                     public void run() {
@@ -1034,6 +1147,7 @@ public class PlaybackService extends Service {
                                 .putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, duration);
                         if (fart != null) nb.putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART, fart);
                         if (session != null) session.setMetadata(nb.build());
+                        updateNotification();
                     }
                 });
             }
@@ -1073,6 +1187,7 @@ public class PlaybackService extends Service {
         } else {
             b = new Notification.Builder(this);
         }
+        if (artworkBitmap != null && curUri.equals(artUri)) b.setLargeIcon(artworkBitmap);
         b.setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle(curTitle.isEmpty() ? "音乐" : curTitle)
                 .setContentText(playing ? "正在播放" : (curUri.isEmpty() ? "未播放" : "已暂停"))

@@ -108,6 +108,8 @@ class BackupStore {
                     String id = p.optString("id", "");
                     bp.put("name", p.optString("name", ""));
                     bp.put("fav", "fav".equals(id));
+                    String sort = p.optString("sort", "");
+                    if ("name".equals(sort)) bp.put("sort", sort);
                     String cover = rels.optString(id, "");
                     if (!cover.isEmpty()) bp.put("cover", cover);
                     String foc = plFoc.optString(id, "");
@@ -222,6 +224,7 @@ class BackupStore {
                     JSONObject p = new JSONObject();
                     p.put("id", id);
                     p.put("name", bp.optString("name", fav ? "喜欢" : "歌单"));
+                    if ("name".equals(bp.optString("sort", ""))) p.put("sort", "name");
                     JSONArray sids = new JSONArray();
                     JSONArray songs = bp.optJSONArray("songs");
                     if (songs != null) {

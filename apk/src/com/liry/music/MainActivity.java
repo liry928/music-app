@@ -862,6 +862,47 @@ public class MainActivity extends Activity {
             return currentVersionName();
         }
 
+        /** 分享整个歌单的歌曲文件（多文件）；uris 是 JSON 数组字符串。 */
+        @JavascriptInterface
+        public void shareSongs(final String json) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        JSONObject o = new JSONObject(json == null ? "{}" : json);
+                        JSONArray arr = o.optJSONArray("uris");
+                        String name = o.optString("name", "歌单");
+                        ArrayList<Uri> list = new ArrayList<>();
+                        if (arr != null) {
+                            for (int i = 0; i < arr.length(); i++) {
+                                String u = arr.optString(i, "");
+                                if (!u.isEmpty()) list.add(Uri.parse(u));
+                            }
+                        }
+                        if (list.isEmpty()) { toast("没有可分享的歌曲"); return; }
+                        Intent i;
+                        if (list.size() == 1) {
+                            i = new Intent(Intent.ACTION_SEND);
+                            i.setType("audio/*");
+                            i.putExtra(Intent.EXTRA_STREAM, list.get(0));
+                        } else {
+                            i = new Intent(Intent.ACTION_SEND_MULTIPLE);
+                            i.setType("audio/*");
+                            i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, list);
+                        }
+                        i.putExtra(Intent.EXTRA_SUBJECT, name);
+                        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        ClipData clip = ClipData.newRawUri(name, list.get(0));
+                        for (int k = 1; k < list.size(); k++) clip.addItem(new ClipData.Item(list.get(k)));
+                        i.setClipData(clip);
+                        startActivity(Intent.createChooser(i, "分享歌单"));
+                    } catch (Exception e) {
+                        toast("无法分享");
+                    }
+                }
+            });
+        }
+
         @JavascriptInterface
         public void shareSong(final String uri, final String title) {
             runOnUiThread(new Runnable() {
