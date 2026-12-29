@@ -318,7 +318,7 @@
                              background: #E9E9E9; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); filter: contrast(1.05); z-index: 1; }
   .cover-card.main { z-index: 2; }
   /* 全部歌曲 / 喜欢：固定封面，沿用主页小图标（蓝底音符 / 红底实心爱心）按 170 大封面等比放大 */
-  .cover-fixed { display: none; align-items: center; justify-content: center; color: #fff; border-radius: 37px; }
+  .cover-fixed { display: none; align-items: center; justify-content: center; color: #fff; border-radius: 12px; }
   .cover-fixed svg { width: 81px; height: 81px; flex-shrink: 0; }
   .cover-fixed.all { background: linear-gradient(140deg, #5b8cff, #3a6df0); }
   .cover-fixed.fav { background: linear-gradient(140deg, #ff8f9c, #ff4d5e); }
@@ -823,6 +823,32 @@
     body[data-route="manage"] .bottom-bar {
       display: none;
     }
+    body[data-route="all"] .locate-btn,
+    body[data-route="pl"] .locate-btn {
+      right: max(40px, calc(50vw - 175px));
+      bottom: calc(30px + env(safe-area-inset-bottom));
+      z-index: 31;
+    }
+    body.page-enter .bottom-bar,
+    body.page-enter .locate-btn,
+    body.searching-page .bottom-bar,
+    body.searching-page .locate-btn {
+      visibility: hidden;
+      opacity: 0;
+      pointer-events: none;
+    }
+    body[data-route="home"] #pageList.page-slide-out {
+      display: block !important;
+      position: fixed;
+      inset: 0;
+      z-index: 25;
+      margin: 0 auto;
+      background: #f4f5f7;
+      animation: pageSlideOut .28s cubic-bezier(.22,.9,.3,1) forwards;
+    }
+    #pageList.page-slide-in { animation: pageSlideIn .28s cubic-bezier(.22,.9,.3,1) both; }
+    @keyframes pageSlideIn { from { transform: translateX(100vw); } to { transform: translateX(0); } }
+    @keyframes pageSlideOut { from { transform: translateX(0); } to { transform: translateX(100vw); } }
 
     .settings-header {
       position: sticky;
@@ -2636,6 +2662,7 @@
     var route = hubPage === 'home' ? (page === 'home' ? 'home' : page) : hubPage;
     document.body.dataset.route = route;
     document.body.classList.toggle('show-bottom-fade', route === 'all' || route === 'pl' || route === 'profile');
+    document.body.classList.toggle('searching-page', route !== 'home' && searchOn);
     var bb = document.getElementById('batchBar');
     if (bb) bb.className = batchOn ? 'batchbar show' : 'batchbar';
     var kw = document.getElementById('batchKw');
@@ -2674,7 +2701,15 @@
   }
 
   // ==================== 页面切换 ====================
+  var pageAnim = 0;
   function showPage(p) {
+    var same = (p === page);
+    clearTimeout(pageAnim);
+    document.body.classList.remove('page-enter');
+    var listEl = document.getElementById('pageList');
+    if (listEl) listEl.className = 'page';
+    var toHome = p === 'home';
+    var fromHome = page === 'home' && p !== 'home';
     // 离开主页时记下滚动位置，回到主页时原样恢复
     if (page === 'home' && p !== 'home') homeScrollY = window.pageYOffset || 0;
     page = p;
@@ -2687,6 +2722,7 @@
       renderHome();
       updateListenTime();
       updatePlayer();
+      syncChrome();
       window.scrollTo(0, homeScrollY || 0);
     } else {
       hubPage = 'home';
@@ -2695,8 +2731,23 @@
       window.scrollTo(0, 0);       // 新列表从顶部开始，再定位到正在播放的歌
       scrollListToCurrent();
       updateNavTitleState();
+      syncChrome();
     }
-    syncChrome();
+    if (same) return;
+    document.body.classList.add('page-enter');
+    if (toHome) {
+      listEl.classList.add('page-slide-out');
+      pageAnim = setTimeout(function(){
+        document.body.classList.remove('page-enter');
+        listEl.className = 'page hidden';
+      }, 290);
+    } else {
+      if (fromHome) listEl.classList.add('page-slide-in');
+      pageAnim = setTimeout(function(){
+        document.body.classList.remove('page-enter');
+        if (listEl) listEl.classList.remove('page-slide-in');
+      }, 300);
+    }
   }
 
   // 听歌时长：全部歌曲累计毫秒 → 分钟（向下取整），个人主页一行显示
@@ -2898,7 +2949,7 @@
       if (ok !== '1') { toast('保存背景失败'); return; }
       loadProfileImages(); renderProfile(); renderHome(); saveUi();
       toast('背景已设置');
-    }, bgHead);
+    }, bgHead, false);
   }
   function pickProfileAvatar() {
     if (!AndroidMusic.setProfileAvatarRel) { toast('当前版本不支持'); return; }
@@ -2906,7 +2957,7 @@
     var avHead = profileAvatarSrc ? '<div class="cv cv-img"><img src="' + esc(profileAvatarSrc) + '" alt=""></div>' : '';
     openImagePicker('头像', function(rel) {
       openProfileAvatarEditor(rel, wasHub);
-    }, avHead);
+    }, avHead, false);
   }
   function openProfileAvatarEditor(rel, wasHub) {
     var save = function(fx, fy) {
@@ -2920,9 +2971,11 @@
       renderProfile(); renderHome(); saveUi();
       toast('头像已设置');
     };
-    var opened = openCoverFocusEditor('头像', rel, profileAvatarFocus, save, function(){ pickProfileAvatar(); }, profileAvatarSrc);
+    var opened = openCoverFocusEditor('头像', rel, '50,50', save, function(){ pickProfileAvatar(); }, '');
     if (!opened) {
       try { AndroidMusic.setProfileAvatarRel(rel); } catch(e) {}
+      profileAvatarFocus = '50,50';
+      try { if (AndroidMusic.setProfileAvatarFocus) AndroidMusic.setProfileAvatarFocus('50', '50'); } catch(e) {}
       loadProfileImages(); hubPage = 'profile'; renderProfile(); renderHome(); saveUi();
       toast('无法预览这张图片，头像已设置');
     }
@@ -3985,15 +4038,16 @@
     closeSheet();
     cb(it.rel);
   }
-  function openImagePicker(title, cb, headHtml) {
+  function openImagePicker(title, cb, headHtml, showCaption) {
     if (!AndroidMusic.listImages) { toast('当前版本不支持'); return; }
     var list = [];
     try { list = JSON.parse(AndroidMusic.listImages() || '[]'); } catch(e) { list = []; }
     if (!list || !list.length) { toast('音频文件夹里没有图片'); return; }
     imagePickList = list;
     imagePickCb = cb;
+    var caption = showCaption === false ? '' : '<div class="sb">音频文件夹里的图片，共 ' + list.length + ' 张</div>';
     var h = '<div class="hd">' + (headHtml || ('<div class="cv">' + ic('music') + '</div>')) + '<div class="hinfo">' +
-      '<div class="nm">' + esc(title) + '</div><div class="sb">音频文件夹里的图片，共 ' + list.length + ' 张</div></div></div>';
+      '<div class="nm">' + esc(title) + '</div>' + caption + '</div></div>';
     for (var i = 0; i < list.length; i++) {
       h += '<div class="opt" onclick="chooseFolderImage(' + i + ')">' + ic('music') +
         '<span>' + esc(list[i].rel) + '</span></div>';
