@@ -81,6 +81,7 @@ public class PlaybackService extends Service {
     private final Runnable ticker = new Runnable() {
         @Override
         public void run() {
+            checkTimer();
             accumulatePlayTime();
             emitState("tick");
             handler.postDelayed(this, 500);
@@ -134,6 +135,11 @@ public class PlaybackService extends Service {
     private int statTicks = 0;
     private boolean statsDirty = false;
     private long lastTickAt = 0;
+
+    // 定时关闭（只在本次服务运行期间有效，不持久化）
+    private long timerEndAt = 0;             // 到点时刻（elapsedRealtime）
+    private boolean timerFinishSong = false; // 到点后等当前歌曲播完再停
+    private boolean timerPendingSongEnd = false; // 已到点，等 onCompletion
 
     public static boolean isRunning() {
         return instance != null;
@@ -215,6 +221,17 @@ public class PlaybackService extends Service {
                     if (switching) return;
                     switching = true;
                     try {
+                        if (timerPendingSongEnd) {
+                            // 定时「播完整首再停止」：到此为止，不切下一首
+                            timerPendingSongEnd = false;
+                            timerEndAt = 0;
+                            playing = false;
+                            position = 0;
+                            try { player.seekTo(0); } catch (Exception ignored) {}
+                            emitState("play");
+                            updateNotification();
+                            return;
+                        }
                         if (MODE_SINGLE.equals(mode)) {
                             loadCurrent(true, 0);   // 单曲循环：永远重复当前这首
                         } else {
@@ -419,6 +436,20 @@ public class PlaybackService extends Service {
                 emitState("stats");
             } else if ("refreshArt".equals(cmd)) {
                 refreshArtwork();
+            } else if ("setTimer".equals(cmd)) {
+                try {
+                    JSONObject o = new JSONObject(arg == null ? "{}" : arg);
+                    int minutes = o.optInt("minutes", 0);
+                    timerFinishSong = o.optBoolean("finishSong", false);
+                    timerPendingSongEnd = false;
+                    if (minutes <= 0) {
+                        timerEndAt = 0;
+                    } else {
+                        timerEndAt = SystemClock.elapsedRealtime() + minutes * 60000L;
+                    }
+                } catch (Exception ignored) {}
+            } else if ("setTimerFinish".equals(cmd)) {
+                timerFinishSong = "1".equals(arg) || "true".equals(arg);
             }
         }
     }
@@ -698,6 +729,8 @@ public class PlaybackService extends Service {
         curTitle = "";
         position = 0;
         duration = 0;
+        timerEndAt = 0;
+        timerPendingSongEnd = false;
         abandonFocus();
     }
 
@@ -799,6 +832,7 @@ public class PlaybackService extends Service {
         }
         if (want) {
             pauseByFocusLoss = false;   // 用户手动播放，清掉之前的临时打断标记
+            if (timerPendingSongEnd) { timerPendingSongEnd = false; timerEndAt = 0; }
             requestFocus();
             try {
                 if (seeking) {
@@ -810,6 +844,7 @@ public class PlaybackService extends Service {
                     playing = true;
                 } else {
                     player.start();
+                    markFirstPlay();
                     playing = true;
                     errorRetries = 0;
                 }
@@ -868,11 +903,23 @@ public class PlaybackService extends Service {
     }
 
     // 启动播放（需调用方已持有 synchronized(this)）。用于 onPrepared / seek 完成后的统一入口
+    /** 第一次真正开始播放的时间（乐龄用）。 */
+    private void markFirstPlay() {
+        try {
+            SharedPreferences sp = getSharedPreferences(PREF_NAME, MODE_PRIVATE);
+            if (sp.getLong("first_play_at", 0L) <= 0L) {
+                sp.edit().putLong("first_play_at", System.currentTimeMillis()).apply();
+                BackupStore.scheduleWrite(this);
+            }
+        } catch (Exception ignored) {}
+    }
+
     private boolean startPlayback(MediaPlayer mp) {
         requestFocus();
         try {
             if (ducked) restoreDuck(mp);
             mp.start();
+            markFirstPlay();
             playing = true;
             errorRetries = 0;
             return true;
@@ -1221,6 +1268,42 @@ public class PlaybackService extends Service {
     }
 
     // ==================== 状态广播 / 持久化 ====================
+
+    /** 定时关闭：到点后立即暂停，或（finishSong 开启时）等当前歌曲播完再停。 */
+    private void checkTimer() {
+        if (timerEndAt <= 0) return;
+        if (SystemClock.elapsedRealtime() < timerEndAt) return;
+        timerEndAt = 0;
+        if (timerFinishSong && playing && !curUri.isEmpty()) {
+            timerPendingSongEnd = true;
+        } else {
+            timerPendingSongEnd = false;
+            if (playing) setPlaying(false);
+        }
+    }
+
+    /** 给页面查询定时状态：{active, pendingSongEnd, finishSong, remainingMs}。 */
+    public static String timerJson() {
+        JSONObject o = new JSONObject();
+        try {
+            PlaybackService s = instance;
+            if (s == null) {
+                o.put("active", false);
+                o.put("pendingSongEnd", false);
+                o.put("finishSong", false);
+                o.put("remainingMs", 0);
+            } else {
+                boolean pending = s.timerPendingSongEnd;
+                long rem = pending ? 0 : Math.max(0, s.timerEndAt - SystemClock.elapsedRealtime());
+                boolean active = pending || s.timerEndAt > 0;
+                o.put("active", active);
+                o.put("pendingSongEnd", pending);
+                o.put("finishSong", s.timerFinishSong);
+                o.put("remainingMs", rem);
+            }
+        } catch (Exception ignored) {}
+        return o.toString();
+    }
 
     private void emitState(String event) {
         updatePlaybackState();

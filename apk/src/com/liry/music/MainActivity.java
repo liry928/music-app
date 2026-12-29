@@ -1170,6 +1170,81 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String getProfileImages() {
+            JSONObject o = new JSONObject();
+            try {
+                String bg = prefs.getString("profile_bg_rel", "");
+                if (!bg.isEmpty()) {
+                    String d = coverPreviewDataUri(bg);
+                    if (!d.isEmpty()) o.put("bg", d);
+                }
+                String av = prefs.getString("profile_avatar_rel", "");
+                if (!av.isEmpty()) {
+                    String d = coverPreviewDataUri(av);
+                    if (!d.isEmpty()) o.put("avatar", d);
+                }
+            } catch (Exception ignored) {}
+            return o.toString();
+        }
+
+        @JavascriptInterface
+        public String setProfileBgRel(String rel) {
+            if (rel == null || rel.isEmpty()) return "";
+            prefs.edit().putString("profile_bg_rel", rel).apply();
+            BackupStore.scheduleWrite(MainActivity.this);
+            return "1";
+        }
+
+        @JavascriptInterface
+        public String setProfileAvatarRel(String rel) {
+            if (rel == null || rel.isEmpty()) return "";
+            prefs.edit().putString("profile_avatar_rel", rel).apply();
+            BackupStore.scheduleWrite(MainActivity.this);
+            return "1";
+        }
+
+        @JavascriptInterface
+        public String setProfileAvatarFocus(String fx, String fy) {
+            String x = clampPct(fx), y = clampPct(fy);
+            if (x.isEmpty() || y.isEmpty()) return "";
+            prefs.edit().putString("profile_avatar_focus", x + "," + y).apply();
+            BackupStore.scheduleWrite(MainActivity.this);
+            return "1";
+        }
+
+        /** 乐龄：首次播放至今；没有记录时用初始版本日期 2026-12-24 兜底。 */
+        @JavascriptInterface
+        public String getAgeText() {
+            try {
+                long first = prefs.getLong("first_play_at", 0L);
+                if (first <= 0) {
+                    java.util.Calendar c = java.util.Calendar.getInstance();
+                    c.set(2026, java.util.Calendar.DECEMBER, 24, 0, 0, 0);
+                    c.set(java.util.Calendar.MILLISECOND, 0);
+                    first = c.getTimeInMillis();
+                }
+                java.util.Calendar a = java.util.Calendar.getInstance();
+                a.setTimeInMillis(first);
+                java.util.Calendar b = java.util.Calendar.getInstance();
+                int months = (b.get(java.util.Calendar.YEAR) - a.get(java.util.Calendar.YEAR)) * 12
+                        + (b.get(java.util.Calendar.MONTH) - a.get(java.util.Calendar.MONTH));
+                if (b.get(java.util.Calendar.DAY_OF_MONTH) < a.get(java.util.Calendar.DAY_OF_MONTH)) months--;
+                if (months < 1) return "1个月";
+                int y = months / 12, m = months % 12;
+                if (y > 0 && m > 0) return y + "年" + m + "个月";
+                if (y > 0) return y + "年";
+                return m + "个月";
+            } catch (Exception e) {
+                return "1个月";
+            }
+        }
+
+        @JavascriptInterface
+        public String getTimer() {
+            return PlaybackService.timerJson();
+        }
+
+        @JavascriptInterface
         public void holdBackup(boolean hold) {
             BackupStore.hold(MainActivity.this, hold);
         }

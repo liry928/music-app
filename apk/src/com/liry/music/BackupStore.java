@@ -91,6 +91,12 @@ class BackupStore {
             JSONObject ui;
             try { ui = new JSONObject(sp.getString("ui_state", "{}")); } catch (Exception e) { ui = new JSONObject(); }
             out.put("nickname", ui.optString("nickname", "我的音乐"));
+            out.put("signature", ui.optString("signature", ""));
+            out.put("profileBg", sp.getString("profile_bg_rel", ""));
+            out.put("profileAvatar", sp.getString("profile_avatar_rel", ""));
+            out.put("profileAvatarFocus", sp.getString("profile_avatar_focus", ""));
+            out.put("firstPlayAt", sp.getLong("first_play_at", 0L));
+            out.put("homeCollapsed", ui.optBoolean("homeCollapsed", false));
             JSONObject rels;
             try { rels = new JSONObject(sp.getString(PREF_PL_COVER_REL, "{}")); } catch (Exception e) { rels = new JSONObject(); }
             out.put("allCover", rels.optString("all", ""));
@@ -270,6 +276,11 @@ class BackupStore {
             JSONObject ui;
             try { ui = new JSONObject(sp.getString("ui_state", "{}")); } catch (Exception e) { ui = new JSONObject(); }
             ui.put("nickname", b.optString("nickname", "我的音乐"));
+            ui.put("signature", b.optString("signature", ""));
+            ui.put("homeCollapsed", b.optBoolean("homeCollapsed", false));
+            ui.put("profileBgRel", b.optString("profileBg", ""));
+            ui.put("profileAvatarRel", b.optString("profileAvatar", ""));
+            ui.put("profileAvatarFocus", b.optString("profileAvatarFocus", ""));
             ui.put("playlists", newPls);
 
             sp.edit()
@@ -280,6 +291,10 @@ class BackupStore {
                     .putString("artist_covers", "{}")
                     .putString(PREF_ARTIST_COVER_REL, art.toString())
                     .putString("artist_cover_focus", artFoc.toString())
+                    .putString("profile_bg_rel", b.optString("profileBg", ""))
+                    .putString("profile_avatar_rel", b.optString("profileAvatar", ""))
+                    .putString("profile_avatar_focus", b.optString("profileAvatarFocus", ""))
+                    .putLong("first_play_at", b.optLong("firstPlayAt", 0L))
                     .putString(PlaybackService.PREF_STATS, newStats.toString())
                     .apply();
             if (PlaybackService.isRunning()) PlaybackService.cmd(ctx, "reloadStats", "");
