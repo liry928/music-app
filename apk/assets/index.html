@@ -36,6 +36,12 @@
                    background: linear-gradient(140deg, #5b8cff, #3a6df0);
                    display: flex; align-items: center; justify-content: center; }
   .sheet .hd .cv svg { width: 22px; height: 22px; }
+  .sheet .hd .cv.cv-img { overflow: hidden; padding: 0; }
+  .sheet .hd .cv.cv-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .sheet .hd .cv.cv-fav { background: linear-gradient(140deg, #ff8f9c, #ff4d5e); }
+  .sheet .hd .cv.c1 { background: linear-gradient(140deg, #ff8f9c, #ff5c6c); }
+  .sheet .hd .cv.c2 { background: linear-gradient(140deg, #66d6c4, #2bb8a4); }
+  .sheet .hd .cv.c3 { background: linear-gradient(140deg, #ffc46b, #f59b3c); }
   .sheet .hd .hinfo { flex: 1; min-width: 0; }
   .sheet .hd .nm { font-size: 15px; font-weight: 600; line-height: 1.4;
                    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -223,6 +229,14 @@
   .m-danger { background: #ff3b30; color: #fff; }
   .m-item { display: flex; align-items: center; gap: 10px; padding: 12px 4px; border-bottom: 1px solid #f0f0f3;
             font-size: 15px; cursor: pointer; }
+  .m-item .mi-cover { width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0; overflow: hidden;
+            display: flex; align-items: center; justify-content: center; background: linear-gradient(140deg, #5b8cff, #3a6df0); }
+  .m-item .mi-cover svg { width: 19px; height: 19px; color: #fff; }
+  .m-item .mi-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .m-item .mi-cover.fav { background: linear-gradient(140deg, #ff8f9c, #ff4d5e); }
+  .m-item .mi-cover.c1 { background: linear-gradient(140deg, #ff8f9c, #ff5c6c); }
+  .m-item .mi-cover.c2 { background: linear-gradient(140deg, #66d6c4, #2bb8a4); }
+  .m-item .mi-cover.c3 { background: linear-gradient(140deg, #ffc46b, #f59b3c); }
   .m-item:last-child { border-bottom: none; }
   .m-item.on { color: #3a6df0; font-weight: 600; }
   .m-input { width: 100%; border: 1px solid #d1d1d6; border-radius: 10px; padding: 11px 12px; font-size: 15px;
@@ -560,7 +574,7 @@
 
     /* ===== 我创建的歌单 ===== */
     .playlist-section {
-      margin-top: 30px;
+      margin-top: 16px;
     }
 
     .playlist-header {
@@ -574,7 +588,7 @@
       display: inline-flex;
       align-items: center;
       gap: 7px;
-      padding: 7px 0;
+      padding: 4px 0;
       color: var(--text);
       background: transparent;
       cursor: pointer;
@@ -588,7 +602,7 @@
     }
 
     .playlist-title {
-      font-size: 20px;
+      font-size: 16px;
       line-height: 1.2;
       font-weight: 700;
       letter-spacing: -0.3px;
@@ -597,14 +611,14 @@
     .playlist-count {
       margin-left: 1px;
       color: var(--text-2);
-      font-size: 16px;
+      font-size: 13px;
       font-weight: 500;
     }
 
     .playlist-actions {
       display: flex;
       align-items: center;
-      gap: 14px;
+      gap: 10px;
       margin-left: auto;
     }
 
@@ -636,16 +650,16 @@
     .playlist-list {
       display: flex;
       flex-direction: column;
-      gap: 6px;
-      margin-top: 8px;
+      gap: 0;
+      margin-top: 2px;
     }
 
     .playlist-row {
       display: flex;
       align-items: center;
-      gap: 16px;
+      gap: 12px;
       width: 100%;
-      padding: 13px 8px;
+      padding: 8px 8px;
       border-radius: 18px;
       color: inherit;
       text-align: left;
@@ -662,15 +676,15 @@
       flex: 0 0 auto;
       display: grid;
       place-items: center;
-      width: 58px;
-      height: 58px;
-      border-radius: 17px;
+      width: 50px;
+      height: 50px;
+      border-radius: 14px;
       box-shadow: 0 4px 10px rgba(0, 0, 0, 0.07);
     }
 
     .playlist-cover svg {
-      width: 31px;
-      height: 31px;
+      width: 26px;
+      height: 26px;
       color: #ffffff;
     }
 
@@ -691,15 +705,15 @@
     }
 
     .playlist-name {
-      font-size: 17px;
+      font-size: 15px;
       line-height: 1.25;
       font-weight: 700;
     }
 
     .playlist-subtitle {
-      margin-top: 6px;
+      margin-top: 3px;
       color: var(--text-2);
-      font-size: 13.5px;
+      font-size: 12px;
       line-height: 1.2;
     }
 
@@ -826,7 +840,7 @@
     .settings-title {
       margin: 0;
       text-align: center;
-      font-size: 22px;
+      font-size: 19px;
       line-height: 1.2;
       font-weight: 700;
     }
@@ -844,16 +858,16 @@
     }
 
     .settings-list {
-      padding: 8px 28px 0;
+      padding: 6px 24px 0;
     }
 
     .settings-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 20px;
+      gap: 16px;
       width: 100%;
-      padding: 22px 0;
+      padding: 14px 0;
       background: transparent;
       text-align: left;
       cursor: pointer;
@@ -866,7 +880,7 @@
     .settings-label {
       flex: 0 0 auto;
       color: #111111;
-      font-size: 20px;
+      font-size: 16px;
       line-height: 1.3;
       font-weight: 700;
     }
@@ -875,7 +889,7 @@
       min-width: 0;
       overflow: hidden;
       color: #a0a0a5;
-      font-size: 17px;
+      font-size: 14px;
       line-height: 1.3;
       text-align: right;
       text-overflow: ellipsis;
@@ -884,8 +898,8 @@
 
     .settings-chevron {
       flex: 0 0 auto;
-      width: 21px;
-      height: 21px;
+      width: 18px;
+      height: 18px;
       color: #b6b6bb;
     }
 
@@ -1124,7 +1138,7 @@
       left: 0;
       right: 0;
       bottom: 0;
-      padding: 30px 22px calc(22px + env(safe-area-inset-bottom));
+      padding: 24px 20px calc(18px + env(safe-area-inset-bottom));
       background: #f3f3f3;
       border-radius: 22px 22px 0 0;
       transform: translateY(100%);
@@ -1138,17 +1152,17 @@
     .timer-title {
       margin: 0;
       color: #111111;
-      font-size: 22px;
+      font-size: 18px;
       line-height: 1.25;
       font-weight: 700;
       text-align: center;
     }
 
     .timer-summary {
-      min-height: 22px;
-      margin: 9px 0 24px;
+      min-height: 20px;
+      margin: 8px 0 16px;
       color: #9a9aa0;
-      font-size: 15px;
+      font-size: 13px;
       line-height: 1.45;
       text-align: center;
     }
@@ -1163,10 +1177,10 @@
       align-items: center;
       justify-content: space-between;
       width: 100%;
-      padding: 17px 0;
+      padding: 12px 0;
       color: #111111;
       background: transparent;
-      font-size: 18px;
+      font-size: 15.5px;
       line-height: 1.35;
       text-align: left;
       cursor: pointer;
@@ -1175,8 +1189,8 @@
     .timer-radio {
       display: grid;
       place-items: center;
-      width: 26px;
-      height: 26px;
+      width: 23px;
+      height: 23px;
       border-radius: 50%;
       background: #e8e8e8;
       box-shadow:
@@ -1204,9 +1218,9 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 18px 0 4px;
+      padding: 12px 0 2px;
       color: #111111;
-      font-size: 18px;
+      font-size: 15.5px;
       line-height: 1.35;
     }
 
@@ -1284,7 +1298,7 @@
     .time-picker-title {
       margin: 0 0 8px;
       color: #111111;
-      font-size: 20px;
+      font-size: 17px;
       line-height: 1.25;
       font-weight: 600;
       letter-spacing: 1.4px;
@@ -1351,7 +1365,7 @@
       padding: 0;
       color: #b8b8b8;
       background: transparent;
-      font-size: 21px;
+      font-size: 18px;
       font-weight: 400;
       line-height: 48px;
       text-align: center;
@@ -1362,14 +1376,14 @@
 
     .picker-item.is-active {
       color: #35bdeb;
-      font-size: 23px;
+      font-size: 20px;
       font-weight: 500;
     }
 
     .picker-unit {
       margin-left: 8px;
       color: #111111;
-      font-size: 16px;
+      font-size: 14px;
       font-weight: 500;
     }
 
@@ -1404,11 +1418,11 @@
     .picker-confirm {
       display: block;
       width: 100%;
-      margin-top: 16px;
+      margin-top: 14px;
       padding: 6px 0;
       color: #111111;
       background: transparent;
-      font-size: 17px;
+      font-size: 15px;
       font-weight: 500;
       cursor: pointer;
     }
@@ -1732,7 +1746,7 @@
 </section>
 
 <!-- 定时关闭弹窗 -->
-<div class="timer-overlay" id="timerOverlay" role="dialog" aria-modal="true" aria-labelledby="timerTitle">
+<div class="timer-overlay" id="timerOverlay" role="dialog" aria-modal="true" aria-labelledby="timerTitle" onclick="if(event.target===this)closeTimerSheet()">
   <div class="timer-sheet">
     <h3 class="timer-title" id="timerTitle">定时关闭</h3>
     <p class="timer-summary" id="timerSummary"></p>
@@ -1752,7 +1766,7 @@
 </div>
 
 <!-- 自定义定时时长 -->
-<div class="time-picker-overlay" id="customTimeOverlay" role="dialog" aria-modal="true" aria-labelledby="customTimeTitle">
+<div class="time-picker-overlay" id="customTimeOverlay" role="dialog" aria-modal="true" aria-labelledby="customTimeTitle" onclick="if(event.target===this)closeCustomTimePicker()">
   <div class="time-picker-sheet">
     <h3 class="time-picker-title" id="customTimeTitle">自定义时间</h3>
     <div class="picker-wheels">
@@ -2877,20 +2891,22 @@
   }
   function pickProfileBg() {
     if (!AndroidMusic.setProfileBgRel) { toast('当前版本不支持'); return; }
+    var bgHead = profileBgSrc ? '<div class="cv cv-img"><img src="' + esc(profileBgSrc) + '" alt=""></div>' : '';
     openImagePicker('主页背景', function(rel) {
       var ok = '';
       try { ok = AndroidMusic.setProfileBgRel(rel); } catch(e) { ok = ''; }
       if (ok !== '1') { toast('保存背景失败'); return; }
       loadProfileImages(); renderProfile(); renderHome(); saveUi();
       toast('背景已设置');
-    });
+    }, bgHead);
   }
   function pickProfileAvatar() {
     if (!AndroidMusic.setProfileAvatarRel) { toast('当前版本不支持'); return; }
     var wasHub = hubPage;
+    var avHead = profileAvatarSrc ? '<div class="cv cv-img"><img src="' + esc(profileAvatarSrc) + '" alt=""></div>' : '';
     openImagePicker('头像', function(rel) {
       openProfileAvatarEditor(rel, wasHub);
-    });
+    }, avHead);
   }
   function openProfileAvatarEditor(rel, wasHub) {
     var save = function(fx, fy) {
@@ -3030,27 +3046,42 @@
     var sw = document.getElementById('finishSongSwitch');
     if (sw) sw.setAttribute('aria-checked', String(!!st.finishSong));
   }
+  // 弹窗打开时锁住底层页面滚动
+  function syncOverlayScrollLock() {
+    var timerOpen = document.getElementById('timerOverlay').classList.contains('is-open');
+    var pickerOpen = document.getElementById('customTimeOverlay').classList.contains('is-open');
+    var lock = timerOpen || pickerOpen;
+    document.documentElement.style.overflow = lock ? 'hidden' : '';
+    document.body.style.overflow = lock ? 'hidden' : '';
+  }
   function openTimerSheet() {
     timerState = readTimerState();
     timerMode = timerState.active ? 'custom' : 'off';
     renderTimerSheet();
     document.getElementById('timerOverlay').classList.add('is-open');
+    syncOverlayScrollLock();
     if (timerTick) clearInterval(timerTick);
     timerTick = setInterval(function(){
       if (!document.getElementById('timerOverlay').classList.contains('is-open')) return;
       timerState = readTimerState();
-      if (!timerState.active) { timerMode = 'off'; timerState.finishSong = false; }
+      // 只在自定义选时间弹层没开着时，定时到点后回到「不开启」
+      if (!timerState.active && timerMode === 'custom'
+          && !document.getElementById('customTimeOverlay').classList.contains('is-open')) {
+        timerMode = 'off';
+      }
       renderTimerSheet();
     }, 1000);
   }
   function closeTimerSheet() {
     document.getElementById('timerOverlay').classList.remove('is-open');
     if (timerTick) { clearInterval(timerTick); timerTick = null; }
+    syncOverlayScrollLock();
   }
   function timerChooseOff() {
     timerMode = 'off';
-    timerState = { active: false, pendingSongEnd: false, finishSong: false, remainingMs: 0 };
-    try { AndroidMusic.cmd('setTimer', JSON.stringify({ minutes: 0, finishSong: false })); } catch(e) {}
+    var keepFinish = !!timerState.finishSong;
+    timerState = { active: false, pendingSongEnd: false, finishSong: keepFinish, remainingMs: 0 };
+    try { AndroidMusic.cmd('setTimer', JSON.stringify({ minutes: 0, finishSong: keepFinish })); } catch(e) {}
     renderTimerSheet();
     toast('已关闭定时关闭');
   }
@@ -3069,14 +3100,20 @@
     renderTimerSheet();
   }
   var PICKER_ITEM_HEIGHT = 48;
+  var PICKER_REPEAT = 5;      // 同一组数字重复几份，滚动时无缝循环
+  function pickerCount(wheel) { return Number(wheel.getAttribute('data-count')) || 1; }
   function buildWheel(wheel, maxValue, selectedValue) {
     if (!wheel) return;
+    var count = maxValue + 1;
+    wheel.setAttribute('data-count', String(count));
     var items = '';
-    for (var v = 0; v <= maxValue; v++) {
-      items += '<button class="picker-item" type="button" data-value="' + v + '">' + v + '</button>';
+    for (var r = 0; r < PICKER_REPEAT; r++) {
+      for (var v = 0; v < count; v++) {
+        items += '<button class="picker-item" type="button" data-value="' + v + '">' + v + '</button>';
+      }
     }
     wheel.innerHTML = '<div class="picker-spacer"></div>' + items + '<div class="picker-spacer"></div>';
-    wheel.scrollTop = selectedValue * PICKER_ITEM_HEIGHT;
+    wheel.scrollTop = (2 * count + selectedValue) * PICKER_ITEM_HEIGHT;
     updateWheelActive(wheel, selectedValue);
   }
   function updateWheelActive(wheel, selectedValue) {
@@ -3085,35 +3122,45 @@
       items[i].classList.toggle('is-active', Number(items[i].getAttribute('data-value')) === selectedValue);
     }
   }
+  function wheelValueAt(wheel, top) {
+    var count = pickerCount(wheel);
+    var raw = Math.round(top / PICKER_ITEM_HEIGHT);
+    return ((raw % count) + count) % count;
+  }
+  // 停下后把位置归到中间那份，继续同方向滑就能一直循环（0→59→0）
+  function normalizeWheel(wheel) {
+    var count = pickerCount(wheel);
+    var raw = Math.round(wheel.scrollTop / PICKER_ITEM_HEIGHT);
+    var want = count + (((raw % count) + count) % count);
+    var top = want * PICKER_ITEM_HEIGHT;
+    if (Math.abs(wheel.scrollTop - top) > 1) wheel.scrollTop = top;
+    updateWheelActive(wheel, wheelValueAt(wheel, top));
+  }
   function bindWheel(wheel) {
     if (!wheel || wheel.getAttribute('data-bound')) return;
     wheel.setAttribute('data-bound', '1');
     var t = null;
     wheel.addEventListener('scroll', function(){
-      var items = wheel.querySelectorAll('.picker-item');
-      var v = Math.round(wheel.scrollTop / PICKER_ITEM_HEIGHT);
-      updateWheelActive(wheel, v);
+      updateWheelActive(wheel, getWheelValue(wheel));
       if (t) clearTimeout(t);
-      t = setTimeout(function(){ snapWheel(wheel); }, 140);
+      t = setTimeout(function(){ normalizeWheel(wheel); }, 140);
     }, { passive: true });
     wheel.addEventListener('click', function(e){
       var it = e.target.closest ? e.target.closest('.picker-item') : null;
       if (!it) return;
       var v = Number(it.getAttribute('data-value'));
-      wheel.scrollTo({ top: v * PICKER_ITEM_HEIGHT, behavior: 'smooth' });
+      var count = pickerCount(wheel);
+      var cur = Math.round(wheel.scrollTop / PICKER_ITEM_HEIGHT);
+      var base = count + v;
+      if (base > cur + count / 2) base -= count;
+      if (base < cur - count / 2) base += count;
+      wheel.scrollTo({ top: base * PICKER_ITEM_HEIGHT, behavior: 'smooth' });
       updateWheelActive(wheel, v);
     });
   }
-  function snapWheel(wheel) {
-    var v = Math.round(wheel.scrollTop / PICKER_ITEM_HEIGHT);
-    if (Math.abs(wheel.scrollTop - v * PICKER_ITEM_HEIGHT) > 1) {
-      wheel.scrollTo({ top: v * PICKER_ITEM_HEIGHT, behavior: 'smooth' });
-    }
-    updateWheelActive(wheel, v);
-  }
   function getWheelValue(wheel) {
     if (!wheel) return 0;
-    return Math.max(0, Math.round(wheel.scrollTop / PICKER_ITEM_HEIGHT));
+    return wheelValueAt(wheel, wheel.scrollTop);
   }
   function openCustomTimePicker() {
     var hw = document.getElementById('hourWheel'), mw = document.getElementById('minuteWheel');
@@ -3121,9 +3168,17 @@
     buildWheel(mw, 59, customDuration.minutes);
     bindWheel(hw); bindWheel(mw);
     document.getElementById('customTimeOverlay').classList.add('is-open');
+    syncOverlayScrollLock();
   }
   function closeCustomTimePicker() {
     document.getElementById('customTimeOverlay').classList.remove('is-open');
+    // 没点确定就关掉：回到实际状态（有定时仍显示自定义，没定时回到不开启）
+    if (document.getElementById('timerOverlay').classList.contains('is-open')) {
+      timerState = readTimerState();
+      timerMode = timerState.active ? 'custom' : 'off';
+      renderTimerSheet();
+    }
+    syncOverlayScrollLock();
   }
   function confirmCustomTime() {
     var hw = document.getElementById('hourWheel'), mw = document.getElementById('minuteWheel');
@@ -3131,16 +3186,17 @@
     customDuration.hours = hh; customDuration.minutes = mm;
     var minutes = hh * 60 + mm;
     closeCustomTimePicker();
+    var keepFinish = !!timerState.finishSong;
     if (minutes <= 0) {
-      try { AndroidMusic.cmd('setTimer', JSON.stringify({ minutes: 0, finishSong: false })); } catch(e) {}
+      try { AndroidMusic.cmd('setTimer', JSON.stringify({ minutes: 0, finishSong: keepFinish })); } catch(e) {}
+      timerState = { active: false, pendingSongEnd: false, finishSong: keepFinish, remainingMs: 0 };
       timerMode = 'off';
       renderTimerSheet();
       toast('时长为 0，未开启定时关闭');
       return;
     }
-    var st = readTimerState();
-    timerState = { active: true, pendingSongEnd: false, finishSong: !!st.finishSong, remainingMs: minutes * 60000 };
-    try { AndroidMusic.cmd('setTimer', JSON.stringify({ minutes: minutes, finishSong: !!st.finishSong })); } catch(e) {}
+    timerState = { active: true, pendingSongEnd: false, finishSong: keepFinish, remainingMs: minutes * 60000 };
+    try { AndroidMusic.cmd('setTimer', JSON.stringify({ minutes: minutes, finishSong: keepFinish })); } catch(e) {}
     timerMode = 'custom';
     renderTimerSheet();
     toast('已设置 ' + hh + ' 小时 ' + mm + ' 分钟');
@@ -3355,7 +3411,7 @@
     var p = playlistById(openPlId);
     if (!p) return;
     var cur = p.sort === 'name' ? 'name' : '';
-    openSheet('<div class="cv">' + ic('sort') + '</div><div class="hinfo"><div class="nm">排序方式</div>' +
+    openSheet(playlistCoverHead(openPlId) + '<div class="hinfo"><div class="nm">排序方式</div>' +
       '<div class="sb">' + esc(p.name) + '</div></div>', [
       { icon: cur === '' ? 'checkSmall' : 'sort', label: '按添加顺序' + (cur === '' ? '（当前）' : ''), act: "setPlaylistSort('')" },
       { icon: cur === 'name' ? 'checkSmall' : 'sort', label: '按歌曲名' + (cur === 'name' ? '（当前）' : ''), act: "setPlaylistSort('name')" }
@@ -3403,7 +3459,7 @@
     if (!forcePick && playlistCoverRels[key]) { openPlCoverEditor(key, playlistCoverRels[key], false); return; }
     openImagePicker('歌单封面', function(rel) {
       openPlCoverEditor(key, rel, true);
-    });
+    }, playlistCoverHead(key));
   }
   function openPlCoverEditor(key, rel, afterPick) {
     var foc0 = afterPick ? '' : (playlistCoverFocus[key] || '');
@@ -3690,12 +3746,20 @@
     playNextItems(uris, titles, '已选 ' + uris.length + ' 首');
     cancelBatch();
   }
+  // 小歌单封面（选择歌单弹窗里用）
+  function plThumbHtml(key, cls) {
+    if (key === FAV_ID) return '<span class="mi-cover fav">' + ic('heartFill') + '</span>';
+    var src = playlistCovers && playlistCovers[key];
+    if (src) return '<span class="mi-cover"><img src="' + esc(src) + '" alt=""' + focusAttr(playlistCoverFocus[key]) + '></span>';
+    return '<span class="mi-cover' + (cls ? ' ' + cls : '') + '">' + ic('music') + '</span>';
+  }
   function playlistPickerHtml() {
     var html = '';
     for (var i = 0; i < playlists.length; i++) {
       if (batchWhere === 'pl' && playlists[i].id === openPlId) continue;  // 不往当前歌单里添加
       html += '<div class="m-item" data-id="' + playlists[i].id + '" onclick="pickItem(this)">' +
-        esc(playlists[i].name) + '<span style="margin-left:auto;color:#8e8e93;font-size:13px;">' +
+        plThumbHtml(playlists[i].id, 'c' + (i % 3 + 1)) + esc(playlists[i].name) +
+        '<span style="margin-left:auto;color:#8e8e93;font-size:13px;">' +
         playlists[i].sids.length + ' 首</span></div>';
     }
     return html;
@@ -3759,6 +3823,28 @@
     });
   }
 
+  // ==================== 弹窗头部封面：歌曲按钮用歌曲封面，歌单按钮用歌单封面 ====================
+  // 全部歌曲用蓝底音符，喜欢用红底爱心，自建歌单有图用图、没有用音符号
+  function coverHeadHtml(src, focus) {
+    if (src) {
+      return '<div class="cv cv-img"><img src="' + esc(src) + '" alt=""' + focusAttr(focus) + '></div>';
+    }
+    return '<div class="cv">' + ic('music') + '</div>';
+  }
+  function songCoverHead(uri) {
+    var d = coverDescFor(uri);
+    return coverHeadHtml(d.src, d.focus);
+  }
+  function playlistCoverHead(key) {
+    if (key === FAV_ID) return '<div class="cv cv-fav">' + ic('heartFill') + '</div>';
+    if (key === 'all' || !key) return '<div class="cv">' + ic('music') + '</div>';
+    var src = playlistCovers && playlistCovers[key];
+    if (src) return coverHeadHtml(src, playlistCoverFocus[key]);
+    var cls = 'cv';
+    for (var i = 0; i < playlists.length; i++) if (playlists[i].id === key) { cls = 'cv c' + (i % 3 + 1); break; }
+    return '<div class="' + cls + '">' + ic('music') + '</div>';
+  }
+
   // ==================== 底部操作面板 ====================
   function openSheet(headHtml, rows) {
     var h = '<div class="hd">' + headHtml + '</div>';
@@ -3811,7 +3897,7 @@
     if (kind === 'pl') rows.push({ icon: 'trash', label: '从歌单移除', act: "doMenu('plRemove')" });
     if (kind === 'queueBase') rows.push({ icon: 'trash', label: '从播放列表移除', act: "doMenu('queueBaseRemove')" });
     if (kind === 'all' || kind === 'pl') rows.push({ icon: 'batch', label: '批量操作', act: "doMenu('batch')" });
-    openSheet('<div class="cv">' + ic('music') + '</div><div class="hinfo"><div class="nm">' + esc(sidName(sid)) +
+    openSheet(songCoverHead(uri) + '<div class="hinfo"><div class="nm">' + esc(sidName(sid)) +
       '</div><div class="sb">' + esc(sub) + '</div></div>', rows);
   }
 
@@ -3827,7 +3913,7 @@
       rows.push({ icon: 'rename', label: '重命名歌单', act: "doMenu('rename')" });
       rows.push({ icon: 'trash', label: '删除歌单', act: "doMenu('delete')" });
     }
-    openSheet('<div class="cv">' + ic('music') + '</div><div class="hinfo"><div class="nm">' + esc(p.name) +
+    openSheet(playlistCoverHead(p.id) + '<div class="hinfo"><div class="nm">' + esc(p.name) +
       '</div><div class="sb">' + p.sids.length + ' 首</div></div>', rows);
   }
 
@@ -3880,7 +3966,7 @@
       { icon: 'music', label: '歌手封面', act: "openArtistCoverSheet()" },
       { icon: 'info', label: '关于', act: "doMenu('about')" }
     ];
-    openSheet('<div class="cv">' + ic('music') + '</div><div class="hinfo"><div class="nm">更多</div>' +
+    openSheet(songCoverHead(curUri) + '<div class="hinfo"><div class="nm">更多</div>' +
       '<div class="sb">' + esc(curTitle || '') + '</div></div>', rows);
   }
 
@@ -3899,14 +3985,14 @@
     closeSheet();
     cb(it.rel);
   }
-  function openImagePicker(title, cb) {
+  function openImagePicker(title, cb, headHtml) {
     if (!AndroidMusic.listImages) { toast('当前版本不支持'); return; }
     var list = [];
     try { list = JSON.parse(AndroidMusic.listImages() || '[]'); } catch(e) { list = []; }
     if (!list || !list.length) { toast('音频文件夹里没有图片'); return; }
     imagePickList = list;
     imagePickCb = cb;
-    var h = '<div class="hd"><div class="cv">' + ic('music') + '</div><div class="hinfo">' +
+    var h = '<div class="hd">' + (headHtml || ('<div class="cv">' + ic('music') + '</div>')) + '<div class="hinfo">' +
       '<div class="nm">' + esc(title) + '</div><div class="sb">音频文件夹里的图片，共 ' + list.length + ' 张</div></div></div>';
     for (var i = 0; i < list.length; i++) {
       h += '<div class="opt" onclick="chooseFolderImage(' + i + ')">' + ic('music') +
@@ -3954,7 +4040,7 @@
     if (artistCoverSheetOpen) renderArtistCoverSheet(false);
   }
   function renderArtistCoverSheet(scrollTop) {
-    var h = '<div class="hd"><div class="cv">' + ic('music') + '</div><div class="hinfo">' +
+    var h = '<div class="hd">' + songCoverHead(curUri) + '<div class="hinfo">' +
       '<div class="nm">歌手封面</div><div class="sb">每首歌手可设置两张，按歌曲顺序交替；歌曲自带封面优先，没有自带封面时显示这里设置的图；点图片可拖动选择圆形框里显示的位置</div></div></div>';
     var arts = knownArtists();
     for (var i = 0; i < arts.length; i++) {
@@ -4005,7 +4091,9 @@
     if (!forcePick && curRel) { openArtistCoverEditor(artist, slot, curRel, false); return; }
     // 选图时 closeSheet() 会把 artistCoverSheetOpen 清掉，先记下来，保存后好回到歌手封面面板
     var wasOpen = artistCoverSheetOpen;
-    openImagePicker('歌手封面 · ' + artist, function(rel) { openArtistCoverEditor(artist, slot, rel, true, wasOpen); });
+    var curArt = artistCovers[artist] && artistCovers[artist]['c' + slot];
+    var artHead = curArt ? coverHeadHtml(curArt, artistCoverFocus[artist] && artistCoverFocus[artist]['c' + slot]) : '';
+    openImagePicker('歌手封面 · ' + artist, function(rel) { openArtistCoverEditor(artist, slot, rel, true, wasOpen); }, artHead);
   }
   function openArtistCoverEditor(artist, slot, rel, afterPick, wasOpen) {
     if (wasOpen === undefined) wasOpen = artistCoverSheetOpen;
