@@ -170,8 +170,8 @@ public class MainActivity extends Activity {
                 if (h <= 0 || h == viewportHeight) return;
                 viewportHeight = h;
                 try {
-                    webView.evaluateJavascript("window.__onViewportResize && window.__onViewportResize("
-                            + h + ");", null);
+                    // 只当触发信号：高度差由 JS 用 CSS 像素的 window.innerHeight 自己算
+                    webView.evaluateJavascript("window.__onViewportResize && window.__onViewportResize();", null);
                 } catch (Exception ignored) {}
             }
         });

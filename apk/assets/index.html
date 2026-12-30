@@ -205,23 +205,23 @@
                   pointer-events: none; transition: opacity .28s; z-index: 1300; }
   .pp-more-mask.open { opacity: 1; pointer-events: auto; }
   .pp-more-sheet { position: fixed; left: 50%; bottom: 0; width: 100%; max-width: 430px; z-index: 1400;
-                   background: #f2f3f5; border-radius: 22px 22px 0 0; padding-bottom: 22px;
+                   background: #f2f3f5; border-radius: 22px 22px 0 0; padding-bottom: 14px;
                    transform: translateX(-50%) translateY(100%); transition: transform .3s cubic-bezier(.22,.9,.3,1);
                    max-height: 82%; overflow-y: auto; visibility: hidden; }
   .pp-more-sheet.open { transform: translateX(-50%) translateY(0); visibility: visible; }
-  .pp-more-head { text-align: center; padding: 26px 22px 18px; }
-  .pp-more-head h2 { font-size: 19px; font-weight: 700; color: #1a1a1a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pp-more-head p { font-size: 14px; color: #9aa0a6; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pp-more-head { text-align: center; padding: 16px 22px 12px; }
+  .pp-more-head h2 { font-size: 17px; font-weight: 700; color: #1a1a1a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pp-more-head p { font-size: 12.5px; color: #9aa0a6; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pp-more-grid { display: flex; justify-content: space-around; padding: 0 16px; }
   .pp-more-item { background: none; border: none; cursor: pointer; display: flex; flex-direction: column;
-                  align-items: center; gap: 8px; width: 25%; padding: 0; }
-  .pp-more-icon { width: 44px; height: 44px; border-radius: 14px; background: #fff;
-                  box-shadow: 0 5px 13px rgba(0,0,0,.075); display: flex; align-items: center; justify-content: center;
+                  align-items: center; gap: 6px; width: 25%; padding: 0; }
+  .pp-more-icon { width: 38px; height: 38px; border-radius: 12px; background: #fff;
+                  box-shadow: 0 4px 11px rgba(0,0,0,.07); display: flex; align-items: center; justify-content: center;
                   color: #6b7280; transition: transform .15s; }
   .pp-more-item:active .pp-more-icon { transform: scale(.93); }
-  .pp-more-icon svg { width: 31px; height: 31px; display: block; }
-  #ppMoreCover .pp-more-icon svg { width: 25px; height: 25px; }
-  .pp-more-label { font-size: 12.5px; color: #1a1a1a; font-weight: 400; }
+  .pp-more-icon svg { width: 27px; height: 27px; display: block; }
+  #ppMoreCover .pp-more-icon svg { width: 22px; height: 22px; }
+  .pp-more-label { font-size: 11.5px; color: #1a1a1a; font-weight: 400; }
 
   /* 倍速播放面板 */
   .speed-mask { position: fixed; left: 50%; top: 0; bottom: 0; width: 100%; max-width: 430px;
@@ -890,9 +890,11 @@
       opacity: 0;
       pointer-events: none;
     }
-    .bottom-bar,
+    .bottom-bar {
+      transform: translateX(-50%) translateY(var(--keyboard-shift-y, 0px));
+    }
     .locate-btn {
-      translate: 0 var(--keyboard-shift-y, 0px);
+      transform: translateY(var(--keyboard-shift-y, 0px));
     }
     body.page-enter .locate-btn {
       opacity: 0;
@@ -2948,12 +2950,36 @@
     nav.classList.toggle('show', label.getBoundingClientRect().bottom < navH);
   }
 
-  // 键盘改变可视高度时，圆盘和定位按钮反向补偿，保持原来的屏幕坐标
-  var fullViewportHeight = 0;
-  window.__onViewportResize = function(height) {
-    if (!fullViewportHeight) fullViewportHeight = window.innerHeight;
-    var shift = Math.max(0, fullViewportHeight - height);
+  // 键盘弹出时 WebView 可视高度变小，圆盘和定位按钮用 transform 反向补偿，
+  // 保持原来的屏幕坐标（允许被键盘遮挡）。基线取页面加载时的完整高度，
+  // 只用 JS 的 window.innerHeight（CSS 像素），不要用原生回调里的物理像素。
+  var fullViewportHeight = window.innerHeight || 0;
+  var viewportWidth = window.innerWidth || 0;
+  var lastKeyboardShift = -1;
+  function applyKeyboardShift(visibleHeight) {
+    if (!fullViewportHeight || !visibleHeight) return;
+    var shift = Math.max(0, fullViewportHeight - visibleHeight);
+    if (shift === lastKeyboardShift) return;
+    lastKeyboardShift = shift;
     document.body.style.setProperty('--keyboard-shift-y', shift + 'px');
+  }
+  function refreshKeyboardShift() {
+    var w = window.innerWidth || 0, h = window.innerHeight || 0;
+    if (w !== viewportWidth) {   // 横竖屏切换：重设基线，避免旧方向的高度一直补偿
+      viewportWidth = w;
+      fullViewportHeight = h;
+      lastKeyboardShift = -1;
+    }
+    if (h > fullViewportHeight) fullViewportHeight = h;   // 没键盘时把基线抬高
+    applyKeyboardShift(h);
+  }
+  window.addEventListener('resize', refreshKeyboardShift);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', refreshKeyboardShift);
+  // 原生布局回调只当触发器：布局回调可能早于 WebView 的 resize，延迟再量一次
+  window.__onViewportResize = function() {
+    refreshKeyboardShift();
+    setTimeout(refreshKeyboardShift, 60);
+    setTimeout(refreshKeyboardShift, 180);
   };
 
   // ==================== 页面切换 ====================
