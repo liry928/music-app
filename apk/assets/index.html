@@ -321,7 +321,7 @@
   .big-cover.fixed { cursor: default; }
   .big-cover.fixed .cover-edit { display: none; }
   .big-cover.fixed .cover-card.main:not(.cover-fixed) { display: none; }
-  .cover-edit { position: absolute; right: 6px; bottom: 6px; z-index: 4; width: 24px; height: 24px;
+  .cover-edit { position: absolute; right: 6px; bottom: 6px; z-index: 4; width: 18px; height: 18px;
                 display: flex; align-items: center; justify-content: center; cursor: pointer; }
   .cover-edit svg { width: 100%; height: 100%; display: block; }
   .pl-name { font-size: 21px; font-weight: 800; margin-top: 14px; letter-spacing: .5px; text-align: center; }
@@ -1693,10 +1693,9 @@
                  display: flex; align-items: center; gap: 18px; color: #151515; font-size: 17px;
                  font-weight: 700; text-align: left; cursor: pointer; }
   .song-action:active { background: rgba(0,0,0,.04); }
-  .song-action svg { width: 24px; height: 24px; flex-shrink: 0; }
-  .song-action svg path { stroke: #151515; }
-  .song-action .heart-icon path { stroke: #151515; fill: none; }
-  .song-action .heart-icon.is-liked path { fill: #fb4e4d; stroke: none; }
+  .song-action svg { width: 26px; height: 26px; flex-shrink: 0; }
+  .song-action .heart-icon svg path { fill: none; }
+  .song-action .heart-icon.is-liked svg path { fill: #fb4e4d; stroke: none; }
   .song-action.disabled { color: #b5b9bf; }
   .song-action.disabled svg { opacity: .45; }
 
@@ -1714,8 +1713,7 @@
            box-shadow: inset 0 1px 2px rgba(0,0,0,.10), 0 1px 1px rgba(255,255,255,.72);
            display: flex; align-items: center; justify-content: center; color: #fff; }
   .radio.checked { background: #35b8ea; box-shadow: none; }
-  .radio svg { width: 13px; height: 13px; }
-  .radio svg path { stroke: #fff; }
+  .radio svg { width: 15px; height: 15px; color: #fff; }
   .playlist-option.disabled .radio { background: transparent; box-shadow: inset 0 0 0 1px rgba(0,0,0,.022); }
   .add-confirm-btn { display: block; width: 68%; height: 40px; margin: 15px auto 0; border: none; border-radius: 20px;
                      background: #fbfbfc; color: #35b8ea; font-size: 15px; font-weight: 500; cursor: pointer;
@@ -1930,7 +1928,7 @@
       <img class="cover-card main" id="bigCover" src="cover_s.jpg" alt="歌单封面">
       <div class="cover-card main cover-fixed" id="bigCoverFixed" aria-hidden="true"></div>
       <span class="cover-edit" aria-label="编辑歌单" onclick="event.stopPropagation();openPlEdit()">
-        <svg data-ic="coverEdit"></svg>
+        <svg data-ic="plInfo"></svg>
       </span>
     </div>
     <h1 class="pl-name" id="plName"></h1>
@@ -2126,13 +2124,13 @@
       </div>
     </div>
     <div class="song-sheet-divider"></div>
-    <button class="song-action" type="button" onclick="songAct('next')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg><span>下一首播放</span></button>
+    <button class="song-action" type="button" onclick="songAct('next')"><svg data-ic="sheetNext"></svg><span>下一首播放</span></button>
     <button class="song-action" type="button" onclick="songAct('like')">
-      <span class="heart-icon" id="songLikeIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7-4.6-9.2-9A5.4 5.4 0 0112 6.6 5.4 5.4 0 0121.2 11C19 15.4 12 20 12 20z"/></svg></span><span id="songLikeText">喜欢</span>
+      <span class="heart-icon" id="songLikeIcon"><svg data-ic="sheetHeart"></svg></span><span id="songLikeText">喜欢</span>
     </button>
-    <button class="song-action" type="button" onclick="songAct('add')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/><path d="M19 15v6M16 18h6"/></svg><span>添加到</span></button>
-    <button class="song-action" type="button" onclick="songAct('share')"><svg viewBox="0 0 100 100" fill="currentColor"><path d="M45 12 L45 52 L20 52 L30 40 L24 35 L10 50 L24 65 L30 60 L20 60 L45 60 L45 88 L55 88 L55 60 L80 60 L70 70 L76 75 L90 60 L76 45 L70 50 L80 52 L55 52 L55 12 Z"/></svg><span>分享</span></button>
-    <button class="song-action" type="button" id="songDeleteBtn" onclick="songAct('delete')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/></svg><span>删除</span></button>
+    <button class="song-action" type="button" onclick="songAct('add')"><svg data-ic="sheetAdd"></svg><span>添加到</span></button>
+    <button class="song-action" type="button" onclick="songAct('share')"><svg data-ic="sheetShare"></svg><span>分享</span></button>
+    <button class="song-action" type="button" id="songDeleteBtn" onclick="songAct('delete')"><svg data-ic="sheetDelete"></svg><span>删除</span></button>
   </div>
 
   <div class="song-layer add-sheet" id="songAddSheet">
@@ -4220,7 +4218,7 @@
   function updateSongLikeUi() {
     var liked = songLikeSid();
     var icEl = document.getElementById('songLikeIcon');
-    if (icEl) { icEl.innerHTML = ic(liked ? 'heartFill' : 'heart'); icEl.classList.toggle('is-liked', liked); }
+    if (icEl) { icEl.innerHTML = ic('sheetHeart'); icEl.classList.toggle('is-liked', liked); }
     var tx = document.getElementById('songLikeText');
     if (tx) tx.textContent = liked ? '已喜欢' : '喜欢';
   }
@@ -4236,7 +4234,7 @@
       html += '<button class="playlist-option' + (disabled ? ' disabled' : '') + '" type="button" data-pid="' +
         esc(p.id) + '"' + (disabled ? ' aria-disabled="true"' : '') + ' onclick="toggleSongAddPl(this)">' +
         '<span class="pl-name">' + esc(p.name) + ' (' + p.sids.length + '首)</span>' +
-        '<span class="radio' + (checked ? ' checked' : '') + '">' + (checked ? CHECK_SMALL : '') + '</span></button>';
+        '<span class="radio' + (checked ? ' checked' : '') + '">' + (checked ? ic('check') : '') + '</span></button>';
     }
     wrap.innerHTML = html;
   }
