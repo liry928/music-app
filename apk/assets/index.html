@@ -67,6 +67,8 @@
         transform: translateX(-50%) translateY(100%); visibility: hidden; pointer-events: none;
         transition: transform .32s cubic-bezier(.22,.9,.3,1), visibility .32s; }
   .pp.open { transform: translateX(-50%) translateY(0); visibility: visible; pointer-events: auto; }
+  .pp-stage { position: absolute; left: 50%; top: 50%; width: 100%; display: flex; flex-direction: column;
+              transform: translate(-50%, -50%) scale(1); transform-origin: center center; }
 
   .pp-icon-btn { width: 42px; height: 42px; border-radius: 16px; border: none; background: #fff;
                  box-shadow: 0 4px 14px rgba(0,0,0,.06); display: flex; align-items: center; justify-content: center;
@@ -125,12 +127,9 @@
   .pp-cover-side.left { left: -390px; }
   .pp-cover-side.right { left: 390px; }
   .pp-cover-side img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
-  .pp-cover { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none;
-              animation: ppSpin 24s linear infinite; animation-play-state: paused; }
+  .pp-cover { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
   /* 内置封面是带透明角的圆形图，不用裁切；用户自定义的方形封面才需要圆角裁切 */
   .pp-cover-side img.clip, .pp-cover.clip { border-radius: 50%; }
-  .pp-cover.playing { animation-play-state: running; }
-  @keyframes ppSpin { to { transform: rotate(360deg); } }
 
   .pp-side-actions { position: absolute; right: 22px; top: 79%; display: flex; flex-direction: column; gap: 24px; }
   .pp-side-actions .pp-icon-btn { background: #fff; box-shadow: 0 4px 12px rgba(31,45,61,.08);
@@ -820,26 +819,6 @@
       height: 100%;
       border-radius: 50%;
       overflow: hidden;
-    }
-
-    /* 给 .disc-cover 添加 is-playing 类即可播放旋转动画 */
-    .disc-cover.is-playing {
-      animation: disc-spin 16s linear infinite;
-    }
-
-    @keyframes disc-spin {
-      from {
-        transform: rotate(0deg);
-      }
-      to {
-        transform: rotate(360deg);
-      }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .disc-cover.is-playing {
-        animation: none;
-      }
     }
 
     /* ===== 个人主页 ===== */
@@ -2093,6 +2072,7 @@
 
 <!-- 音乐详情页 -->
 <div class="pp" id="playerPage">
+  <div class="pp-stage" id="ppStage">
   <div class="pp-top">
     <button class="pp-icon-btn pp-back" onclick="closePlayer()" aria-label="返回">
       <svg data-ic="ppBack"></svg>
@@ -2159,6 +2139,7 @@
     <button class="pp-icon-btn" onclick="openQueueSheet()" aria-label="播放列表">
       <svg data-ic="queue"></svg>
     </button>
+  </div>
   </div>
 </div>
 
@@ -2956,9 +2937,63 @@
     var c = curUri ? coverFor(curUri) : MUSIC_DEFAULT_COVER;
     if (disc.getAttribute('src') !== c) disc.setAttribute('src', c);
     disc.style.objectPosition = curUri ? focusCss(coverFocusFor(curUri)) : '';
-    var cls = 'disc-cover' + (playing && curUri ? ' is-playing' : '');
-    var dc = document.getElementById('discCover');
-    if (dc && dc.className !== cls) dc.className = cls;
+    syncSpin();
+  }
+
+  // ==================== 圆盘旋转：详情页封面与底部小圆盘共用一个角度 ====================
+  // 24 秒一圈。只有切歌才归零；暂停冻结、续播接着转；进出页面 / 拖动 / 切列表都不影响。
+  var SPIN_PERIOD = 24000;
+  var spinSongKey = '';
+  var spinStartedAt = 0;
+  var spinPausedAt = 0;
+  var spinMq = null;
+  function spinNowMs() {
+    return (window.performance && performance.now) ? performance.now() : Date.now();
+  }
+  function spinAngle() {
+    if (!spinStartedAt) return 0;
+    var t = spinPausedAt ? spinPausedAt : spinNowMs();
+    var ms = (t - spinStartedAt) % SPIN_PERIOD;
+    if (ms < 0) ms += SPIN_PERIOD;
+    return ms * 360 / SPIN_PERIOD;
+  }
+  function paintSpin() {
+    var deg = spinAngle().toFixed(2) + 'deg';
+    var a = document.getElementById('playerCover');
+    if (a) a.style.transform = 'rotate(' + deg + ')';
+    var b = document.getElementById('discCover');
+    if (b) b.style.transform = 'rotate(' + deg + ')';
+  }
+  function syncSpin() {
+    var now = spinNowMs();
+    var key = curUri ? (sidOfUri(curUri) || curUri) : '';
+    if (!key) {
+      spinSongKey = ''; spinStartedAt = 0; spinPausedAt = 0;
+      paintSpin();
+      return;
+    }
+    if (key !== spinSongKey) {
+      spinSongKey = key;
+      spinStartedAt = now;
+      spinPausedAt = playing ? 0 : now;
+      paintSpin();
+      return;
+    }
+    if (playing && spinPausedAt) {
+      spinStartedAt += now - spinPausedAt;
+      spinPausedAt = 0;
+    } else if (!playing && !spinPausedAt) {
+      spinPausedAt = now;
+    }
+    paintSpin();
+  }
+  function spinMotionReduced() {
+    if (!spinMq && window.matchMedia) spinMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    return !!(spinMq && spinMq.matches);
+  }
+  function spinFrame() {
+    if (playing && curUri && spinStartedAt && !spinPausedAt && !spinMotionReduced()) paintSpin();
+    requestAnimationFrame(spinFrame);
   }
 
   // 滚到「分享/下载」文字被导航遮住后，导航栏才显示歌单名
@@ -2985,17 +3020,40 @@
     lastKeyboardShift = shift;
     document.body.style.setProperty('--keyboard-shift-y', shift + 'px');
   }
+  // 只有输入框聚焦（键盘弹出）才做键盘补偿；悬浮窗 / 分屏 / 旋屏只是窗口尺寸变化，不能当键盘
+  function isEditableFocused() {
+    var el = document.activeElement;
+    if (!el) return false;
+    var tag = (el.tagName || '').toUpperCase();
+    if (tag === 'TEXTAREA') return true;
+    if (tag === 'INPUT') {
+      var type = (el.getAttribute('type') || 'text').toLowerCase();
+      return ['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'color'].indexOf(type) < 0;
+    }
+    return !!el.isContentEditable;
+  }
   function refreshKeyboardShift() {
     var w = window.innerWidth || 0, h = window.innerHeight || 0;
-    if (w !== viewportWidth) {   // 横竖屏切换：重设基线，避免旧方向的高度一直补偿
+    if (w !== viewportWidth) {   // 横竖屏切换 / 小窗改宽：重设基线
       viewportWidth = w;
       fullViewportHeight = h;
       lastKeyboardShift = -1;
     }
-    if (h > fullViewportHeight) fullViewportHeight = h;   // 没键盘时把基线抬高
+    if (!isEditableFocused()) {
+      // 没有输入框在输入：窗口变矮是悬浮窗 / 分屏 / 键盘收起，直接当新基线，不挪控件
+      fullViewportHeight = h;
+      lastKeyboardShift = -1;
+      applyKeyboardShift(h);
+      layoutPlayerScale();
+      return;
+    }
+    if (h > fullViewportHeight) fullViewportHeight = h;   // 键盘收起过程中的回弹
     applyKeyboardShift(h);
+    layoutPlayerScale();
   }
   window.addEventListener('resize', refreshKeyboardShift);
+  document.addEventListener('focusin', refreshKeyboardShift);
+  document.addEventListener('focusout', function(){ setTimeout(refreshKeyboardShift, 0); });
   function syncNewPlKb() {
     if (!window.visualViewport) return;
     var vv = window.visualViewport;
@@ -5093,22 +5151,8 @@
     if (c && c.getAttribute('src') !== sn) c.setAttribute('src', sn);
     if (b) { b.className = needsClip(sp) ? 'clip' : ''; b.style.objectPosition = focusCss(prevDesc.focus); }
     if (c) { c.className = needsClip(sn) ? 'clip' : ''; c.style.objectPosition = focusCss(nextDesc.focus); }
-    a.className = 'pp-cover' + (playing ? ' playing' : '') + (needsClip(sa) ? ' clip' : '');
+    a.className = 'pp-cover' + (needsClip(sa) ? ' clip' : '');
     a.style.objectPosition = focusCss(desc.focus);
-    if (changed) resetCoverSpin(a);
-  }
-  // 换歌后让封面旋转从 0° 开始，不沿用上一首的角度（不触发强制回流）
-  function resetCoverSpin(img) {
-    if (!img) return;
-    var anims = img.getAnimations ? img.getAnimations() : null;
-    if (anims && anims.length) {
-      for (var i = 0; i < anims.length; i++) {
-        try { anims[i].currentTime = 0; } catch(e) {}
-      }
-      return;
-    }
-    img.style.animation = 'none';
-    requestAnimationFrame(function(){ requestAnimationFrame(function(){ img.style.animation = ''; }); });
   }
   // 相邻封面只在拖动刚超过阈值时显示；重复调用不重写 className，避免无谓的样式计算
   function showCoverSide(which, on) {
@@ -5135,7 +5179,6 @@
       if (gen !== coverSeq) return;
       coverBusy = false;
       updateCoverImages();
-      resetCoverSpin(document.getElementById('playerCover'));
       showCoverSide('next', false);
       showCoverSide('prev', false);
       setCoverTrack(0, false);
@@ -5282,7 +5325,7 @@
     if (curUri) fillArtist(curUri);
     // 按实际显示的图片判断要不要裁圆：切歌动画期间新歌已上报但封面还是旧图，不能提前摘掉 clip
     var pc = document.getElementById('playerCover');
-    pc.className = 'pp-cover' + (playing ? ' playing' : '') + (needsClip(pc.getAttribute('src')) ? ' clip' : '');
+    pc.className = 'pp-cover' + (needsClip(pc.getAttribute('src')) ? ' clip' : '');
     if (!coverBusy) updateCoverImages();
     document.getElementById('ppPlay').setAttribute('aria-label', playing ? '暂停' : '播放');
     document.getElementById('ppIconPlay').style.display = playing ? 'none' : 'block';
@@ -5301,6 +5344,7 @@
     if (sb && !seekingBar && duration > 0) sb.value = String(Math.min(1000, Math.round(position * 1000 / duration)));
     fillSeek(sb);
     renderLyric(lyricText.main, lyricText.sub);
+    layoutPlayerScale();
   }
 
   // 封面左右滑动换歌：静止只显示当前封面，拖动超过 28px 才出现相邻封面
@@ -5340,20 +5384,22 @@
       if (coverBusy || coverDragging) return;
       coverDragging = true;
       coverPointerId = e.pointerId;
-      coverDragStartX = e.clientX;
-      coverDragStartY = e.clientY;
+      var k0 = ppScale || 1;
+      coverDragStartX = e.clientX / k0;
+      coverDragStartY = e.clientY / k0;
       coverDragDx = 0;
       coverDragDy = 0;
       coverDownTime = coverNow();
-      coverSamples = [{ t: coverDownTime, x: e.clientX }];
+      coverSamples = [{ t: coverDownTime, x: e.clientX / k0 }];
       try { coverTrackEl.setPointerCapture(e.pointerId); } catch(err) {}
       coverTrackEl.style.transition = 'none';
     });
     coverTrackEl.addEventListener('pointermove', function(e) {
       if (!coverDragging || e.pointerId !== coverPointerId) return;
-      coverDragDx = e.clientX - coverDragStartX;
-      coverDragDy = e.clientY - coverDragStartY;
-      coverSamples.push({ t: coverNow(), x: e.clientX });
+      var k1 = ppScale || 1;
+      coverDragDx = e.clientX / k1 - coverDragStartX;
+      coverDragDy = e.clientY / k1 - coverDragStartY;
+      coverSamples.push({ t: coverNow(), x: e.clientX / k1 });
       if (coverSamples.length > 8) coverSamples.shift();
       // 拖动画面每帧最多更新一次，避免一次滑动里做几十次样式写入
       if (!coverMovePending) {
@@ -5377,7 +5423,8 @@
       var v = 0;
       if (!cancelled) {
         var upT = coverNow();
-        coverSamples.push({ t: upT, x: e && e.clientX !== undefined ? e.clientX : coverDragStartX + dx });
+        var upK = ppScale || 1;
+        coverSamples.push({ t: upT, x: e && e.clientX !== undefined ? e.clientX / upK : coverDragStartX + dx });
         if (coverSamples.length > 8) coverSamples.shift();
         var last = coverSamples[coverSamples.length - 1];
         var baseS = coverSamples[0];
@@ -5424,6 +5471,27 @@
   // 预加载默认封面，避免切歌时首次解码
   (function() { var a = new Image(); a.src = MUSIC_DEFAULT_COVER; })();
 
+  // 详情页整体等比缩放：正常手机尺寸不缩放；悬浮窗 / 分屏等小窗时把整页内容等比缩小并居中。
+  // 宽度只在很窄（<320）时才参与缩放，避免 360/390 宽的手机被无故缩小。
+  var PP_MIN_WIDTH = 320;
+  var PP_LAYOUT_MIN_HEIGHT = 737;   // 正常手机高度下内容至少这么高，先按这个兜底量高度
+  var ppScale = 1;
+  function layoutPlayerScale() {
+    var stage = document.getElementById('ppStage');
+    var pp = document.getElementById('playerPage');
+    if (!stage || !pp) return;
+    var vw = pp.clientWidth || window.innerWidth || 0;
+    var vh = pp.clientHeight || window.innerHeight || 0;
+    if (vw <= 0 || vh <= 0) return;   // 页面还没显示，量不到尺寸
+    stage.style.height = '';
+    stage.style.transform = 'translate(-50%, -50%) scale(1)';
+    var natural = Math.max(stage.offsetHeight, PP_LAYOUT_MIN_HEIGHT);
+    var k = Math.min(1, vw / PP_MIN_WIDTH, vh / natural);
+    if (!(k > 0.2)) k = 0.2;
+    ppScale = k;
+    stage.style.transform = 'translate(-50%, -50%) scale(' + k + ')';
+  }
+
   function openPlayer() {
     if (!curUri) { toast('还没有播放歌曲'); return; }
     var el = document.getElementById('playerPage');
@@ -5432,6 +5500,7 @@
     titleMarqueeFor = '';
     el.style.display = 'flex';
     renderPlayer();
+    layoutPlayerScale();
     requestAnimationFrame(function() { el.className = 'pp open'; });
   }
   function closePlayer() {
@@ -5605,6 +5674,7 @@
       if (page !== 'home') updateNavTitleState();
     }, { passive: true });
     hydratePlEditName();
+    requestAnimationFrame(spinFrame);
     renderHome(); renderProfile(); updateListenTime(); updatePlayer(); syncChrome();
   }
   boot();
