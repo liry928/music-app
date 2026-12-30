@@ -198,6 +198,58 @@
                 display: flex; align-items: center; justify-content: center; }
   .pp-del-btn svg { width: 20px; height: 20px; }
 
+
+  /* ---------- 播放页「更多」四宫格面板（参考 kugou-player3） ---------- */
+  .pp-more-mask { position: fixed; left: 50%; top: 0; bottom: 0; width: 100%; max-width: 430px;
+                  transform: translateX(-50%); background: rgba(0,0,0,.45); opacity: 0;
+                  pointer-events: none; transition: opacity .28s; z-index: 1300; }
+  .pp-more-mask.open { opacity: 1; pointer-events: auto; }
+  .pp-more-sheet { position: fixed; left: 50%; bottom: 0; width: 100%; max-width: 430px; z-index: 1400;
+                   background: #f2f3f5; border-radius: 22px 22px 0 0; padding-bottom: 22px;
+                   transform: translateX(-50%) translateY(100%); transition: transform .3s cubic-bezier(.22,.9,.3,1);
+                   max-height: 82%; overflow-y: auto; visibility: hidden; }
+  .pp-more-sheet.open { transform: translateX(-50%) translateY(0); visibility: visible; }
+  .pp-more-handle { width: 40px; height: 4px; border-radius: 4px; background: #cfd2d8; margin: 12px auto 0; }
+  .pp-more-head { text-align: center; padding: 12px 22px 18px; }
+  .pp-more-head h2 { font-size: 19px; font-weight: 700; color: #1a1a1a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pp-more-head p { font-size: 14px; color: #9aa0a6; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pp-more-grid { display: flex; justify-content: space-around; padding: 0 16px; }
+  .pp-more-item { background: none; border: none; cursor: pointer; display: flex; flex-direction: column;
+                  align-items: center; gap: 10px; width: 25%; padding: 0; }
+  .pp-more-icon { width: 50px; height: 50px; border-radius: 16px; background: #fff;
+                  box-shadow: 0 6px 16px rgba(0,0,0,.08); display: flex; align-items: center; justify-content: center;
+                  color: #6b7280; transition: transform .15s; }
+  .pp-more-item:active .pp-more-icon { transform: scale(.93); }
+  .pp-more-icon svg { width: 36px; height: 36px; display: block; }
+  #ppMoreCover .pp-more-icon svg { width: 29px; height: 29px; }
+  .pp-more-label { font-size: 14px; color: #1a1a1a; font-weight: 500; }
+
+  /* 倍速播放面板 */
+  .speed-mask { position: fixed; left: 50%; top: 0; bottom: 0; width: 100%; max-width: 430px;
+                transform: translateX(-50%); z-index: 1500; background: transparent; display: none; }
+  .speed-mask.open { display: block; }
+  .speed-sheet { position: fixed; left: 50%; bottom: 0; width: 100%; max-width: 430px; z-index: 1600;
+                 background: #f3f3f3; border-radius: 22px 22px 0 0; padding: 34px 33px 48px;
+                 transform: translateX(-50%) translateY(100%); transition: transform .3s cubic-bezier(.22,.9,.3,1);
+                 visibility: hidden; }
+  .speed-sheet.open { transform: translateX(-50%) translateY(0); visibility: visible; }
+  .speed-title { font-size: 17px; font-weight: 700; color: #000; text-align: center; line-height: 22px; }
+  .speed-slider { position: relative; height: 22px; margin-top: 33px; touch-action: none; cursor: pointer; }
+  .speed-track { position: absolute; left: 0; right: 0; top: 50%; height: 5px; margin-top: -2.5px;
+                 border-radius: 5px; background: #dbdee6; }
+  .speed-knob { position: absolute; top: 50%; left: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px;
+                border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.16); }
+  .speed-ticks { position: relative; height: 9px; margin-top: 7px; }
+  .speed-ticks i { position: absolute; top: 0; width: 1px; height: 9px; background: #c6c6c6; }
+  .speed-ticks i:nth-child(1) { left: 0; }
+  .speed-ticks i:nth-child(2) { left: 50%; margin-left: -.5px; }
+  .speed-ticks i:nth-child(3) { right: 0; }
+  .speed-labels { position: relative; height: 16px; margin-top: 9px; font-size: 12px; line-height: 16px; color: #636363; }
+  .speed-labels span { position: absolute; top: 0; white-space: nowrap; }
+  .speed-labels span:nth-child(1) { left: -10px; }
+  .speed-labels span:nth-child(2) { left: 50%; transform: translateX(-50%); }
+  .speed-labels span:nth-child(3) { right: -10px; }
+
   /* ---------- 批量栏 ---------- */
   .batchbar { position: fixed; left: 50%; bottom: 0; z-index: 950; width: 100%; max-width: 430px;
               display: flex; align-items: center; justify-content: space-around; gap: 8px;
@@ -2111,6 +2163,47 @@
     </div>
   </div>
   <div class="pp-song-list" id="ppSongList"></div>
+</div>
+
+
+<!-- 播放页「更多」四宫格面板 -->
+<div class="pp-more-mask" id="ppMoreMask" onclick="closePpMore()"></div>
+<div class="pp-more-sheet" id="ppMoreSheet" role="dialog" aria-label="更多">
+  <div class="pp-more-handle"></div>
+  <div class="pp-more-head">
+    <h2 id="ppMoreTitle"></h2>
+    <p id="ppMoreArtist"></p>
+  </div>
+  <div class="pp-more-grid">
+    <button class="pp-more-item" type="button" id="ppMoreSpeed" onclick="openPpSpeed()">
+      <span class="pp-more-icon"><svg data-ic="ppSpeed"></svg></span>
+      <span class="pp-more-label">倍速播放</span>
+    </button>
+    <button class="pp-more-item" type="button" id="ppMoreTimer" onclick="ppMoreTimer()">
+      <span class="pp-more-icon"><svg data-ic="ppTimer"></svg></span>
+      <span class="pp-more-label">定时关闭</span>
+    </button>
+    <button class="pp-more-item" type="button" id="ppMoreCover" onclick="ppMoreCover()">
+      <span class="pp-more-icon"><svg data-ic="ppArtistCover"></svg></span>
+      <span class="pp-more-label">歌手封面</span>
+    </button>
+    <button class="pp-more-item" type="button" id="ppMoreLyric" onclick="openPpLyric()">
+      <span class="pp-more-icon"><svg data-ic="ppLyricSet"></svg></span>
+      <span class="pp-more-label">歌词设置</span>
+    </button>
+  </div>
+</div>
+
+<!-- 倍速播放面板 -->
+<div class="speed-mask" id="speedMask" onclick="closePpSpeed()"></div>
+<div class="speed-sheet" id="speedSheet">
+  <div class="speed-title" id="speedTitle">倍速播放</div>
+  <div class="speed-slider" id="speedSlider">
+    <div class="speed-track"></div>
+    <div class="speed-knob" id="speedKnob"></div>
+  </div>
+  <div class="speed-ticks"><i></i><i></i><i></i></div>
+  <div class="speed-labels"><span>0.5x</span><span>正常</span><span>1.5x</span></div>
 </div>
 
 <!-- 歌曲操作统一遮罩：点遮罩直接全部关闭 -->
@@ -4181,15 +4274,81 @@
   }
 
   function openMoreSheet() {
-    menuCtx = { kind: 'more' };
-    var rows = [
-      { icon: 'music', label: '歌手封面', act: "openArtistCoverSheet()" },
-      { icon: 'info', label: '关于', act: "doMenu('about')" }
-    ];
-    openSheet(songCoverHead(curUri) + '<div class="hinfo"><div class="nm">更多</div>' +
-      '<div class="sb">' + esc(curTitle || '') + '</div></div>', rows);
+    var title = curTitle || (curUri ? songName(curUri) : '');
+    document.getElementById('ppMoreTitle').textContent = title || '未播放';
+    document.getElementById('ppMoreArtist').textContent = curUri ? artistOf(curUri) : '本地音乐';
+    document.getElementById('ppMoreMask').className = 'pp-more-mask open';
+    var sh = document.getElementById('ppMoreSheet');
+    sh.className = 'pp-more-sheet open';
+    ppMoreOpen = true;
+  }
+  function closePpMore() {
+    document.getElementById('ppMoreMask').className = 'pp-more-mask';
+    document.getElementById('ppMoreSheet').className = 'pp-more-sheet';
+    ppMoreOpen = false;
+  }
+  // 面板里的「定时关闭」「歌手封面」：先关掉「更多」再复用现有弹层
+  function ppMoreTimer() {
+    closePpMore();
+    openTimerSheet();
+  }
+  function ppMoreCover() {
+    if (!curUri) { toast('还没有播放歌曲'); return; }
+    closePpMore();
+    openArtistCoverSheet();
+  }
+  // 倍速播放 / 歌词设置：先只做样式，点按给出提示
+  function openPpSpeed() {
+    closePpMore();
+    document.getElementById('speedMask').className = 'speed-mask open';
+    document.getElementById('speedSheet').className = 'speed-sheet open';
+    ppSpeedOpen = true;
+    setPpSpeedValue(ppSpeedValue);
+  }
+  function closePpSpeed() {
+    document.getElementById('speedMask').className = 'speed-mask';
+    document.getElementById('speedSheet').className = 'speed-sheet';
+    ppSpeedOpen = false;
+  }
+  function openPpLyric() {
+    toast('歌词设置暂未开放');
   }
 
+
+
+  // ==================== 播放页「更多」/ 倍速面板（仅样式） ====================
+  var ppMoreOpen = false;
+  var ppSpeedOpen = false;
+  var ppSpeedValue = 1;
+  var PP_SPEED_MIN = 0.5;
+  var PP_SPEED_MAX = 1.5;
+  function setPpSpeedValue(v) {
+    v = Math.round(Math.max(PP_SPEED_MIN, Math.min(PP_SPEED_MAX, v)) * 10) / 10;
+    ppSpeedValue = v;
+    var knob = document.getElementById('speedKnob');
+    if (knob) knob.style.left = ((v - PP_SPEED_MIN) / (PP_SPEED_MAX - PP_SPEED_MIN) * 100) + '%';
+    var title = document.getElementById('speedTitle');
+    if (title) title.textContent = v === 1 ? '倍速播放' : v.toFixed(1) + '倍播放';
+  }
+  (function(){
+    var slider = document.getElementById('speedSlider');
+    if (!slider) return;
+    var dragging = false;
+    function setPos(clientX) {
+      var r = slider.getBoundingClientRect();
+      if (!r.width) return;
+      var p = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+      setPpSpeedValue(PP_SPEED_MIN + p * (PP_SPEED_MAX - PP_SPEED_MIN));
+    }
+    slider.addEventListener('pointerdown', function(e){
+      dragging = true;
+      try { slider.setPointerCapture(e.pointerId); } catch (err) {}
+      setPos(e.clientX);
+    });
+    slider.addEventListener('pointermove', function(e){ if (dragging) setPos(e.clientX); });
+    slider.addEventListener('pointerup', function(){ dragging = false; });
+    slider.addEventListener('pointercancel', function(){ dragging = false; });
+  })();
 
   // ==================== 歌曲操作面板（新设计，全部歌曲 / 歌单详情共用） ====================
   function setSongLayer(layer) {
@@ -5179,6 +5338,8 @@
     requestAnimationFrame(function() { el.className = 'pp open'; });
   }
   function closePlayer() {
+    if (ppSpeedOpen) closePpSpeed();
+    if (ppMoreOpen) closePpMore();
     if (ppQueueOpen) closeQueueSheet();
     var el = document.getElementById('playerPage');
     el.className = 'pp';
@@ -5295,6 +5456,8 @@
   window.__handleBack = function() {
     if (document.getElementById('customTimeOverlay').classList.contains('is-open')) { closeCustomTimePicker(); return true; }
     if (document.getElementById('timerOverlay').classList.contains('is-open')) { closeTimerSheet(); return true; }
+    if (ppSpeedOpen) { closePpSpeed(); return true; }
+    if (ppMoreOpen) { closePpMore(); return true; }
     if (coverFocusState) { cancelCoverFocus(); return true; }
     if (songOverlayOpen) { closeSongOverlay(); return true; }
     if (document.getElementById('plEditView').classList.contains('show')) { closePlEdit(); return true; }
