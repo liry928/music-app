@@ -702,9 +702,16 @@
 
     .playlist-meta {
       min-width: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
     }
 
     .playlist-name {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
       font-size: 15px;
       line-height: 1.25;
       font-weight: 700;
@@ -2681,6 +2688,7 @@
     var route = hubPage === 'home' ? (page === 'home' ? 'home' : page) : hubPage;
     var hide = (route === 'settings' || route === 'manage');
     bar.style.display = hide ? 'none' : '';
+    if (curUri) ensureEmbeddedCover(curUri);
     var c = curUri ? coverFor(curUri) : MUSIC_DEFAULT_COVER;
     if (disc.getAttribute('src') !== c) disc.setAttribute('src', c);
     disc.style.objectPosition = curUri ? focusCss(coverFocusFor(curUri)) : '';
