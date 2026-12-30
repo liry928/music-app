@@ -168,14 +168,11 @@ public class MainActivity extends Activity {
                 webView.getWindowVisibleDisplayFrame(r);
                 int h = r.bottom - r.top;
                 if (h <= 0 || h == viewportHeight) return;
-                int old = viewportHeight;
                 viewportHeight = h;
-                if (old > 0) {
-                    try {
-                        webView.evaluateJavascript("window.__onViewportResize && window.__onViewportResize("
-                                + old + "," + h + ");", null);
-                    } catch (Exception ignored) {}
-                }
+                try {
+                    webView.evaluateJavascript("window.__onViewportResize && window.__onViewportResize("
+                            + h + ");", null);
+                } catch (Exception ignored) {}
             }
         });
 
