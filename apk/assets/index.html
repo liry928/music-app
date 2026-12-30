@@ -209,20 +209,19 @@
                    transform: translateX(-50%) translateY(100%); transition: transform .3s cubic-bezier(.22,.9,.3,1);
                    max-height: 82%; overflow-y: auto; visibility: hidden; }
   .pp-more-sheet.open { transform: translateX(-50%) translateY(0); visibility: visible; }
-  .pp-more-handle { width: 40px; height: 4px; border-radius: 4px; background: #cfd2d8; margin: 12px auto 0; }
-  .pp-more-head { text-align: center; padding: 12px 22px 18px; }
+  .pp-more-head { text-align: center; padding: 26px 22px 18px; }
   .pp-more-head h2 { font-size: 19px; font-weight: 700; color: #1a1a1a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pp-more-head p { font-size: 14px; color: #9aa0a6; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pp-more-grid { display: flex; justify-content: space-around; padding: 0 16px; }
   .pp-more-item { background: none; border: none; cursor: pointer; display: flex; flex-direction: column;
-                  align-items: center; gap: 10px; width: 25%; padding: 0; }
-  .pp-more-icon { width: 50px; height: 50px; border-radius: 16px; background: #fff;
-                  box-shadow: 0 6px 16px rgba(0,0,0,.08); display: flex; align-items: center; justify-content: center;
+                  align-items: center; gap: 8px; width: 25%; padding: 0; }
+  .pp-more-icon { width: 44px; height: 44px; border-radius: 14px; background: #fff;
+                  box-shadow: 0 5px 13px rgba(0,0,0,.075); display: flex; align-items: center; justify-content: center;
                   color: #6b7280; transition: transform .15s; }
   .pp-more-item:active .pp-more-icon { transform: scale(.93); }
-  .pp-more-icon svg { width: 36px; height: 36px; display: block; }
-  #ppMoreCover .pp-more-icon svg { width: 29px; height: 29px; }
-  .pp-more-label { font-size: 14px; color: #1a1a1a; font-weight: 500; }
+  .pp-more-icon svg { width: 31px; height: 31px; display: block; }
+  #ppMoreCover .pp-more-icon svg { width: 25px; height: 25px; }
+  .pp-more-label { font-size: 12.5px; color: #1a1a1a; font-weight: 400; }
 
   /* 倍速播放面板 */
   .speed-mask { position: fixed; left: 50%; top: 0; bottom: 0; width: 100%; max-width: 430px;
@@ -1760,12 +1759,14 @@
                      text-align: left; cursor: pointer; color: #151515; font-size: 15.5px; }
   .playlist-option:active { background: rgba(0,0,0,.03); }
   .playlist-option.disabled { cursor: not-allowed; color: #b9b9b9; }
-  .playlist-option .pl-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .playlist-option .pl-opt-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                                    font-size: 15.5px; font-weight: 400; color: #151515; text-align: left; }
+  .playlist-option.disabled .pl-opt-name { color: #b9b9b9; }
   .radio { width: 22px; height: 22px; border-radius: 50%; border: none; background: #ececec; flex-shrink: 0;
            box-shadow: inset 0 1px 2px rgba(0,0,0,.10), 0 1px 1px rgba(255,255,255,.72);
            display: flex; align-items: center; justify-content: center; color: #fff; }
   .radio.checked { background: #35b8ea; box-shadow: none; }
-  .radio svg { width: 15px; height: 15px; color: #fff; }
+  .radio svg { width: 13px; height: 13px; color: #fff; }
   .playlist-option.disabled .radio { background: transparent; box-shadow: inset 0 0 0 1px rgba(0,0,0,.022); }
   .add-confirm-btn { display: block; width: 68%; height: 40px; margin: 15px auto 0; border: none; border-radius: 20px;
                      background: #fbfbfc; color: #35b8ea; font-size: 15px; font-weight: 500; cursor: pointer;
@@ -2169,7 +2170,6 @@
 <!-- 播放页「更多」四宫格面板 -->
 <div class="pp-more-mask" id="ppMoreMask" onclick="closePpMore()"></div>
 <div class="pp-more-sheet" id="ppMoreSheet" role="dialog" aria-label="更多">
-  <div class="pp-more-handle"></div>
   <div class="pp-more-head">
     <h2 id="ppMoreTitle"></h2>
     <p id="ppMoreArtist"></p>
@@ -4392,7 +4392,7 @@
       var checked = !!songAddSel[p.id] && !disabled;
       html += '<button class="playlist-option' + (disabled ? ' disabled' : '') + '" type="button" data-pid="' +
         esc(p.id) + '"' + (disabled ? ' aria-disabled="true"' : '') + ' onclick="toggleSongAddPl(this)">' +
-        '<span class="pl-name">' + esc(p.name) + ' (' + p.sids.length + '首)</span>' +
+        '<span class="pl-opt-name">' + esc(p.name) + ' (' + p.sids.length + '首)</span>' +
         '<span class="radio' + (checked ? ' checked' : '') + '">' + (checked ? ic('check') : '') + '</span></button>';
     }
     wrap.innerHTML = html;
