@@ -450,6 +450,7 @@
       background: rgba(243, 243, 243, 0.9);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
+      transition: opacity 0.2s ease;
     }
 
     .topbar-title {
@@ -836,11 +837,13 @@
       bottom: calc(30px + env(safe-area-inset-bottom));
       z-index: 31;
     }
-    body.page-enter .bottom-bar,
+    body.page-enter #pageHome .topbar,
+    body.page-leave #pageHome .topbar {
+      opacity: 0;
+      pointer-events: none;
+    }
     body.page-enter .locate-btn,
-    body.searching-page .bottom-bar,
     body.searching-page .locate-btn {
-      visibility: hidden;
       opacity: 0;
       pointer-events: none;
     }
@@ -2742,11 +2745,11 @@
       syncChrome();
     }
     if (same) return;
-    document.body.classList.add('page-enter');
+    document.body.classList.add(toHome ? 'page-leave' : 'page-enter');
     if (toHome) {
       listEl.classList.add('page-slide-out');
       pageAnim = setTimeout(function(){
-        document.body.classList.remove('page-enter');
+        document.body.classList.remove('page-leave');
         listEl.className = 'page hidden';
       }, 290);
     } else {
@@ -4199,10 +4202,11 @@
   function openLogs() {
     var text = '';
     try { text = AndroidMusic.getLogs ? AndroidMusic.getLogs() : ''; } catch(e) {}
-    document.getElementById('logText').textContent = text || '（暂无日志）';
+    var lines = text ? text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n') : [];
+    document.getElementById('logText').textContent = lines.length ? lines.reverse().join('\n') : '（暂无日志）';
     document.getElementById('modalLogs').className = 'modal-overlay show';
     var pre = document.getElementById('logText');
-    setTimeout(function(){ pre.scrollTop = pre.scrollHeight; }, 30);
+    setTimeout(function(){ pre.scrollTop = 0; }, 30);
   }
   function closeLogs() { document.getElementById('modalLogs').className = 'modal-overlay'; }
   function copyLogs() {
