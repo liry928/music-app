@@ -376,8 +376,8 @@
                 display: flex; align-items: center; justify-content: center; cursor: pointer; }
   .cover-edit svg { width: 100%; height: 100%; display: block; }
   .pl-name { font-size: 21px; font-weight: 800; margin-top: 14px; letter-spacing: .5px; text-align: center; }
-  .pl-from { font-size: 14px; color: #9aa0a6; margin-top: 10px; }
-  .hero-actions { display: flex; gap: 95px; margin-top: 20px; }
+  .pl-from { font-size: 14px; color: #9aa0a6; margin-top: 8px; }
+  .hero-actions { display: flex; gap: 95px; margin-top: 10px; }
   .hero-act { border: none; background: transparent; display: flex; flex-direction: column; align-items: center;
               gap: 8px; color: #1a1a1a; cursor: pointer; padding: 0; }
   .hero-act svg { width: 26px; height: 26px; }
@@ -1733,46 +1733,58 @@
                 background: #f6f6f7; border-radius: 20px 20px 0 0; transform: translateY(105%);
                 max-height: 84%; overflow-y: auto; transition: transform .24s ease; }
   .song-layer.show { transform: translateY(0); }
-  .song-sheet-head { display: flex; align-items: center; gap: 14px; padding: 22px 22px 16px; }
-  .song-sheet-cover { width: 52px; height: 52px; border-radius: 10px; flex-shrink: 0; overflow: hidden;
+  .song-sheet-head { display: flex; align-items: center; gap: 12px; padding: 18px 22px 12px; }
+  .song-sheet-cover { width: 46px; height: 46px; border-radius: 10px; flex-shrink: 0; overflow: hidden;
                       box-shadow: 0 4px 10px rgba(0,0,0,.07); display: flex; align-items: center; justify-content: center; }
-  .song-sheet-cover svg { width: 26px; height: 26px; color: #fff; }
+  .song-sheet-cover svg { width: 23px; height: 23px; color: #fff; }
   .song-sheet-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .song-sheet-info { min-width: 0; flex: 1; }
-  .song-sheet-title { font-size: 18px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .song-sheet-artist { margin-top: 4px; font-size: 14px; color: #9aa0a6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .song-sheet-divider { height: 1px; margin: 0 22px 6px; background: #e5e7eb; }
-  .song-action { width: 100%; height: 56px; padding: 0 24px; border: none; background: transparent;
-                 display: flex; align-items: center; gap: 18px; color: #151515; font-size: 17px;
-                 font-weight: 700; text-align: left; cursor: pointer; }
+  .song-sheet-title { font-size: 17px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .song-sheet-artist { margin-top: 3px; font-size: 13px; color: #9aa0a6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .song-sheet-divider { height: 1px; margin: 0 22px 4px; background: #e5e7eb; }
+  .song-action { width: 100%; height: 50px; padding: 0 24px; border: none; background: transparent;
+                 display: flex; align-items: center; gap: 16px; color: #151515; font-size: 15.5px;
+                 font-weight: 600; text-align: left; cursor: pointer; }
   .song-action:active { background: rgba(0,0,0,.04); }
-  .song-action svg { width: 26px; height: 26px; flex-shrink: 0; }
+  .song-action svg { width: 24px; height: 24px; flex-shrink: 0; }
   .song-action .heart-icon svg path { fill: none; }
   .song-action .heart-icon.is-liked svg path { fill: #fb4e4d; stroke: none; }
   .song-action.disabled { color: #b5b9bf; }
   .song-action.disabled svg { opacity: .45; }
 
-  .add-sheet { padding-bottom: calc(50px + env(safe-area-inset-bottom)); border-radius: 14px 14px 0 0; background: #f3f3f3; }
-  .add-sheet-header { display: flex; align-items: center; justify-content: space-between; padding: 23px 20px 6px; }
-  .add-sheet-title { font-size: 18px; font-weight: 700; }
-  .new-playlist-btn { border: none; background: transparent; color: #67c9e7; font-size: 14px; font-weight: 500; cursor: pointer; }
-  .playlist-option { width: 100%; height: 50px; padding: 0 20px; border: none; background: transparent;
+  .add-sheet { padding-bottom: calc(44px + env(safe-area-inset-bottom)); border-radius: 14px 14px 0 0; background: #f3f3f3; }
+  .add-sheet-header { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 4px; }
+  .add-sheet-title { font-size: 17px; font-weight: 700; }
+  .new-playlist-btn { border: none; background: transparent; color: #67c9e7; font-size: 13px; font-weight: 500; cursor: pointer; }
+  .playlist-option { width: 100%; height: 46px; padding: 0 20px; border: none; background: transparent;
                      display: flex; align-items: center; justify-content: space-between; gap: 14px;
-                     text-align: left; cursor: pointer; color: #151515; font-size: 15.5px; }
+                     text-align: left; cursor: pointer; color: #151515; font-size: 14.5px; }
   .playlist-option:active { background: rgba(0,0,0,.03); }
   .playlist-option.disabled { cursor: not-allowed; color: #b9b9b9; }
   .playlist-option .pl-opt-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-                                    font-size: 15.5px; font-weight: 400; color: #151515; text-align: left; }
+                                    font-size: 14.5px; font-weight: 400; color: #151515; text-align: left; }
   .playlist-option.disabled .pl-opt-name { color: #b9b9b9; }
-  .radio { width: 22px; height: 22px; border-radius: 50%; border: none; background: #ececec; flex-shrink: 0;
+  .radio { width: 20px; height: 20px; border-radius: 50%; border: none; background: #ececec; flex-shrink: 0;
            box-shadow: inset 0 1px 2px rgba(0,0,0,.10), 0 1px 1px rgba(255,255,255,.72);
            display: flex; align-items: center; justify-content: center; color: #fff; }
   .radio.checked { background: #35b8ea; box-shadow: none; }
-  .radio svg { width: 13px; height: 13px; color: #fff; }
+  .radio svg { width: 12px; height: 12px; color: #fff; }
   .playlist-option.disabled .radio { background: transparent; box-shadow: inset 0 0 0 1px rgba(0,0,0,.022); }
-  .add-confirm-btn { display: block; width: 68%; height: 40px; margin: 15px auto 0; border: none; border-radius: 20px;
-                     background: #fbfbfc; color: #35b8ea; font-size: 15px; font-weight: 500; cursor: pointer;
+  .add-confirm-btn { display: block; width: 68%; height: 38px; margin: 12px auto 0; border: none; border-radius: 19px;
+                     background: #fbfbfc; color: #35b8ea; font-size: 14px; font-weight: 500; cursor: pointer;
                      box-shadow: 0 5px 14px rgba(31,45,61,.055); }
+
+  /* 新建歌单：底部输入栏（参考 新建歌单 · 底部输入栏.html，独立页，不叠在添加面板上） */
+  .new-pl-sheet { padding: 0; background: transparent; border-radius: 0; }
+  .new-pl-bar { display: flex; align-items: center; gap: 12px; padding: 10px 17px calc(10px + env(safe-area-inset-bottom));
+                background: #f3f3f3; transform: translateY(var(--new-pl-kb, 0px)); }
+  .new-pl-bar input { flex: 1; min-width: 0; height: 41px; border: 1px solid #e2e2e2; border-radius: 8px;
+                      background: #efefef; padding: 0 14px; font-size: 16px; color: #1a1a1a;
+                      caret-color: #2f9bff; outline: none; font-family: inherit; }
+  .new-pl-bar input::placeholder { color: #737373; }
+  .new-pl-ok { flex-shrink: 0; width: 63px; height: 37px; border: none; border-radius: 8px; background: #a9def1;
+               color: #fff; font-size: 16px; cursor: pointer; transition: background .15s; }
+  .new-pl-ok.on { background: #2f9bff; }
 
   .song-dialog { position: absolute; left: 50%; top: 50%; width: min(310px, 84%); padding: 28px 24px 22px;
                  border-radius: 22px; background: #f6f6f7; opacity: 0; visibility: hidden;
@@ -2209,7 +2221,7 @@
 </div>
 
 <!-- 歌曲操作统一遮罩：点遮罩直接全部关闭 -->
-<div class="song-overlay" id="songOverlay" onclick="if(event.target===this)closeSongOverlay()">
+<div class="song-overlay" id="songOverlay" onclick="onSongOverlayClick(event)">
   <div class="song-layer" id="songActionSheet">
     <div class="song-sheet-head">
       <div class="song-sheet-cover" id="songSheetCover"></div>
@@ -2231,10 +2243,19 @@
   <div class="song-layer add-sheet" id="songAddSheet">
     <div class="add-sheet-header">
       <div class="add-sheet-title">添加到歌单</div>
-      <button class="new-playlist-btn" type="button" onclick="promptNewPlaylist()">+ 新建歌单</button>
+      <button class="new-playlist-btn" type="button" onclick="openNewPlSheet()">+ 新建歌单</button>
     </div>
     <div id="songAddOptions"></div>
     <button class="add-confirm-btn" type="button" onclick="songAct('addConfirm')">添加收藏</button>
+  </div>
+
+  <div class="song-layer new-pl-sheet" id="songNewSheet">
+    <div class="new-pl-bar">
+      <input id="newPlName" type="text" placeholder="请输入歌单名称" maxlength="30" autocomplete="off"
+             inputmode="text" enterkeyhint="done" oninput="syncNewPlBtn()"
+             onkeydown="if(event.key==='Enter'){event.preventDefault();newPlConfirm();}">
+      <button class="new-pl-ok" id="newPlOk" type="button" onclick="newPlConfirm()">确定</button>
+    </div>
   </div>
 
   <div class="song-dialog" id="songDeleteDialog">
@@ -2384,6 +2405,7 @@
   var songOverlayOpen = false;
   var songSheetCtx = null;
   var songAddSel = {};
+  var songOverlayLayer = '';
   var listDirty = false;   // 详情页开着时列表先不重画，关闭后再补
   var queueScrollPending = false;
   var menuCtx = null;
@@ -2974,7 +2996,16 @@
     applyKeyboardShift(h);
   }
   window.addEventListener('resize', refreshKeyboardShift);
-  if (window.visualViewport) window.visualViewport.addEventListener('resize', refreshKeyboardShift);
+  function syncNewPlKb() {
+    if (!window.visualViewport) return;
+    var vv = window.visualViewport;
+    var h = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    document.body.style.setProperty('--new-pl-kb', h + 'px');
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', function(){ refreshKeyboardShift(); syncNewPlKb(); });
+    window.visualViewport.addEventListener('scroll', syncNewPlKb);
+  }
   // 原生布局回调只当触发器：布局回调可能早于 WebView 的 resize，延迟再量一次
   window.__onViewportResize = function() {
     refreshKeyboardShift();
@@ -4378,9 +4409,47 @@
 
   // ==================== 歌曲操作面板（新设计，全部歌曲 / 歌单详情共用） ====================
   function setSongLayer(layer) {
+    songOverlayLayer = layer || '';
     document.getElementById('songActionSheet').classList.toggle('show', layer === 'action');
     document.getElementById('songAddSheet').classList.toggle('show', layer === 'add');
+    document.getElementById('songNewSheet').classList.toggle('show', layer === 'new');
     document.getElementById('songDeleteDialog').classList.toggle('show', layer === 'delete');
+  }
+  // 点遮罩空白：新建歌单层 → 回到添加到歌单；其它层 → 全部关闭
+  function onSongOverlayClick(e) {
+    if (e.target !== e.currentTarget) return;
+    if (songOverlayLayer === 'new') { closeNewPlSheet(); return; }
+    closeSongOverlay();
+  }
+  function syncNewPlBtn() {
+    var inp = document.getElementById('newPlName');
+    var btn = document.getElementById('newPlOk');
+    if (inp && btn) btn.classList.toggle('on', (inp.value || '').trim().length > 0);
+  }
+  function openNewPlSheet() {
+    var inp = document.getElementById('newPlName');
+    if (inp) inp.value = '';
+    syncNewPlBtn();
+    setSongLayer('new');
+    setTimeout(function(){ if (inp) inp.focus(); }, 80);
+  }
+  function closeNewPlSheet() {
+    var inp = document.getElementById('newPlName');
+    if (inp) inp.blur();
+    setSongLayer('add');
+  }
+  function newPlConfirm() {
+    var inp = document.getElementById('newPlName');
+    var name = inp ? (inp.value || '').trim() : '';
+    if (!name) return;
+    var id = newId();
+    playlists.push({ id: id, name: name, sids: [] });
+    songAddSel[id] = true;          // 新建后自动勾选
+    renderHome(); saveUi();
+    if (page === 'pl') renderListPage();
+    if (inp) { inp.value = ''; inp.blur(); }
+    renderSongAddOptions();
+    setSongLayer('add');            // 回到添加到歌单，不弹成功提示
   }
   function showSongOverlay(layer) {
     document.getElementById('songOverlay').classList.add('show');
@@ -4388,6 +4457,8 @@
     songOverlayOpen = true;
   }
   function closeSongOverlay() {
+    var inp = document.getElementById('newPlName');
+    if (inp) inp.blur();
     document.getElementById('songOverlay').classList.remove('show');
     setSongLayer('');
     songOverlayOpen = false;
@@ -4442,7 +4513,7 @@
     songSheetCtx = { kind: kind, idx: idx, sid: sid, uri: uri, missing: missing };
     songAddSel = {};
     var s = songsBySid[sid];
-    var sub = missing ? '文件已失效' : (s ? artistOf(uri) + ' · ' + sizeText(s.size) : artistOf(uri));
+    var sub = missing ? '文件已失效' : artistOf(uri);
     var cd = coverDescFor(uri);
     var cv = document.getElementById('songSheetCover');
     if (cd.src) cv.innerHTML = '<img src="' + esc(cd.src) + '" alt=""' + focusAttr(cd.focus) + '>';
@@ -5485,7 +5556,10 @@
     if (ppSpeedOpen) { closePpSpeed(); return true; }
     if (ppMoreOpen) { closePpMore(); return true; }
     if (coverFocusState) { cancelCoverFocus(); return true; }
-    if (songOverlayOpen) { closeSongOverlay(); return true; }
+    if (songOverlayOpen) {
+      if (songOverlayLayer === 'new') { closeNewPlSheet(); return true; }
+      closeSongOverlay(); return true;
+    }
     if (document.getElementById('plEditView').classList.contains('show')) { closePlEdit(); return true; }
     if (sheetOpen) { closeSheet(); return true; }
     if (ppQueueOpen) { closeQueueSheet(); return true; }
