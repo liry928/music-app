@@ -842,10 +842,13 @@
       opacity: 0;
       pointer-events: none;
     }
-    body.page-enter .locate-btn,
-    body.searching-page .locate-btn {
+    body.page-enter .locate-btn {
       opacity: 0;
       pointer-events: none;
+    }
+    body.searching-page .bottom-bar,
+    body.searching-page .locate-btn {
+      translate: var(--keyboard-shift-x, 0px) var(--keyboard-shift-y, 0px);
     }
     body[data-route="home"] #pageList.page-slide-out {
       display: block !important;
@@ -2710,6 +2713,15 @@
     var navH = nav.getBoundingClientRect().height || 52;
     nav.classList.toggle('show', label.getBoundingClientRect().bottom < navH);
   }
+
+  // 键盘改变可视高度时，圆盘和定位按钮反向补偿，保持原来的屏幕坐标
+  var fullViewportHeight = 0;
+  window.__onViewportResize = function(oldHeight, newHeight) {
+    if (!fullViewportHeight) fullViewportHeight = Math.max(oldHeight, newHeight);
+    var shift = Math.max(0, fullViewportHeight - newHeight);
+    document.body.style.setProperty('--keyboard-shift-x', '0px');
+    document.body.style.setProperty('--keyboard-shift-y', shift + 'px');
+  };
 
   // ==================== 页面切换 ====================
   var pageAnim = 0;

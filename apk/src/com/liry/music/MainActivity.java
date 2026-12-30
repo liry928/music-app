@@ -15,6 +15,7 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.media.MediaMetadataRetriever;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
@@ -30,6 +31,7 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.view.ViewTreeObserver;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -72,6 +74,7 @@ public class MainActivity extends Activity {
     private boolean pendingInstallAfterPermission = false;
     private boolean pendingCleanup = false;
     private long lastManualCheckAt = 0L;
+    private int viewportHeight = 0;
     private AlertDialog updateDialog = null;
     private String pendingCoverArtist = null;
     private int pendingCoverSlot = 0;
@@ -158,6 +161,23 @@ public class MainActivity extends Activity {
         webView.setWebChromeClient(new WebChromeClient());
         webView.addJavascriptInterface(new Bridge(), "AndroidMusic");
         webView.loadUrl("file:///android_asset/index.html");
+        webView.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override
+            public void onGlobalLayout() {
+                Rect r = new Rect();
+                webView.getWindowVisibleDisplayFrame(r);
+                int h = r.bottom - r.top;
+                if (h <= 0 || h == viewportHeight) return;
+                int old = viewportHeight;
+                viewportHeight = h;
+                if (old > 0) {
+                    try {
+                        webView.evaluateJavascript("window.__onViewportResize && window.__onViewportResize("
+                                + old + "," + h + ");", null);
+                    } catch (Exception ignored) {}
+                }
+            }
+        });
 
         IntentFilter filter = new IntentFilter(PlaybackService.STATE_EVENT);
         registerReceiver(stateReceiver, filter);
