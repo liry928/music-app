@@ -1115,7 +1115,19 @@
       width: 28px;
       height: 36px;
       color: #a9a9af;
+      touch-action: none;
+      cursor: grab;
     }
+
+    .manage-row.dragging {
+      position: relative;
+      z-index: 2;
+      border-radius: 12px;
+      background: #f4f5f7;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.1);
+    }
+
+    .settings-switch-row { cursor: default; }
 
     .drag-handle svg {
       width: 23px;
@@ -1764,6 +1776,16 @@
   .song-dialog-btn { flex: 1; height: 50px; border: none; border-radius: 25px; font-size: 16px; font-weight: 500; cursor: pointer; }
   .song-dialog-cancel { background: #fbfbfc; color: #202124; box-shadow: 0 5px 14px rgba(0,0,0,.055); }
   .song-dialog-delete { color: #fff; background: linear-gradient(135deg, #35c4f7, #2f9bff); box-shadow: 0 6px 16px rgba(47,155,255,.16); }
+
+  /* 居中确认弹窗（歌单删除 / 清空播放列表 / 新建歌单），样式复用 .song-dialog */
+  .confirm-overlay { position: fixed; inset: 0; z-index: 2300; background: rgba(0, 0, 0, .45);
+                     opacity: 0; visibility: hidden; pointer-events: none;
+                     transition: opacity .22s ease, visibility .22s; }
+  .confirm-overlay.show { opacity: 1; visibility: visible; pointer-events: auto; }
+  .confirm-input { display: block; width: 100%; height: 44px; margin: 18px 0 26px; border: 1px solid #e2e2e2;
+                   border-radius: 8px; background: #efefef; padding: 0 14px; font-size: 16px; color: #1a1a1a;
+                   caret-color: #2f9bff; outline: none; font-family: inherit; }
+  .confirm-input::placeholder { color: #737373; }
 </style>
 </head>
 <body data-route="home">
@@ -1851,6 +1873,10 @@
       <span class="settings-label">定时关闭</span>
       <svg class="settings-chevron" data-ic="chevronRight"></svg>
     </button>
+    <div class="settings-row settings-switch-row">
+      <span class="settings-label">允许与其他应用同时播放</span>
+      <button class="timer-switch" id="allowShareSwitch" type="button" role="switch" aria-checked="false" aria-label="允许与其他应用同时播放" onclick="toggleAllowShare()"></button>
+    </div>
     <button class="settings-row" type="button" onclick="AndroidMusic.checkUpdate()">
       <span class="settings-label">检查更新</span>
       <span class="settings-value" id="verRow"></span>
@@ -1890,7 +1916,7 @@
   <div class="manage-list" id="manageList"></div>
   <footer class="manage-footer">
     <button class="delete-btn" id="deletePlaylistsBtn" type="button" onclick="confirmDeleteSelected()" disabled>
-      <svg data-ic="trash"></svg>
+      <svg data-ic="sheetDelete"></svg>
       <span>删除</span>
     </button>
   </footer>
@@ -2247,6 +2273,19 @@
   </div>
 </div>
 
+<!-- 居中确认弹窗（歌曲删除以外的通用弹窗） -->
+<div class="confirm-overlay" id="confirmOverlay" onclick="if(event.target===this)closeConfirm()">
+  <div class="song-dialog" id="confirmDialog" role="dialog" aria-modal="true">
+    <div class="song-dialog-title" id="confirmTitle"></div>
+    <p class="song-dialog-message" id="confirmMsg"></p>
+    <input class="confirm-input" id="confirmInput" type="text" maxlength="30" autocomplete="off" style="display:none" onkeydown="if(event.key==='Enter'){event.preventDefault();confirmDialogOk();}">
+    <div class="song-dialog-actions">
+      <button class="song-dialog-btn song-dialog-cancel" type="button" onclick="closeConfirm()">取消</button>
+      <button class="song-dialog-btn song-dialog-delete" id="confirmOk" type="button" onclick="confirmDialogOk()">确定</button>
+    </div>
+  </div>
+</div>
+
 <!-- 底部操作面板 -->
 <div class="sheet-mask" id="sheetMask" onclick="closeSheet()"></div>
 <div class="sheet" id="sheet">
@@ -2385,6 +2424,10 @@
   var songSheetCtx = null;
   var songAddSel = {};
   var songOverlayLayer = '';
+  var confirmOpen = false;
+  var confirmCb = null;
+  var confirmHasInput = false;
+  var allowAudioShare = false;
   var listDirty = false;   // 详情页开着时列表先不重画，关闭后再补
   var queueScrollPending = false;
   var menuCtx = null;
@@ -2731,6 +2774,8 @@
     profileAvatarRel = st.profileAvatarRel || '';
     profileAvatarFocus = st.profileAvatarFocus || '';
     homeCollapsed = !!st.homeCollapsed;
+    try { if (AndroidMusic.getAllowShare) allowAudioShare = !!AndroidMusic.getAllowShare(); } catch(e) {}
+    updateAllowShareSwitch();
     ensureFav();
     loadPlaylistCovers();
     loadArtistCovers();
@@ -2864,6 +2909,10 @@
       if (typeof s.uri === 'string') curUri = s.uri;
       if (typeof s.title === 'string') curTitle = s.title;
       if (typeof s.playing === 'boolean') playing = s.playing;
+      if (typeof s.speed === 'number' && s.speed > 0) {
+        ppSpeedValue = s.speed;
+        if (ppSpeedOpen) setPpSpeedValue(s.speed);
+      }
       if (event !== 'tick') {
         base = parseArr(s.base);
         baseTitles = parseArr(s.baseTitles);
@@ -3254,6 +3303,16 @@
     // 版本号已经在 boot 里填好；这里只是保证切换回设置页时数据最新
     var d = document.getElementById('dirRow');
     if (d) d.textContent = (dirNameText || '未选择') + ' · 更换';
+    updateAllowShareSwitch();
+  }
+  function updateAllowShareSwitch() {
+    var sw = document.getElementById('allowShareSwitch');
+    if (sw) sw.setAttribute('aria-checked', String(!!allowAudioShare));
+  }
+  function toggleAllowShare() {
+    allowAudioShare = !allowAudioShare;
+    try { if (AndroidMusic.setAllowShare) AndroidMusic.setAllowShare(allowAudioShare); } catch(e) {}
+    updateAllowShareSwitch();
   }
 
   // ==================== 个人主页（头像 / 背景 / 签名 / 乐龄） ====================
@@ -3367,6 +3426,84 @@
     }
     return out;
   }
+  // 管理页歌单拖动排序：只从右侧拖动图标开始，经过相邻行一半时交换；松手保存
+  var manageDrag = null;
+  function startManageDrag(e, handle) {
+    if (e.button && e.button !== 0) return;
+    var row = handle.parentNode;
+    var list = document.getElementById('manageList');
+    if (!row || !list) return;
+    e.preventDefault();
+    manageDrag = { row: row, list: list, lastY: e.clientY };
+    row.classList.add('dragging');
+    document.addEventListener('pointermove', onManageDragMove);
+    document.addEventListener('pointerup', endManageDrag);
+    document.addEventListener('pointercancel', endManageDrag);
+    try { handle.setPointerCapture(e.pointerId); } catch(err) {}
+  }
+  function onManageDragMove(e) {
+    if (!manageDrag) return;
+    manageDrag.lastY = e.clientY;
+    var row = manageDrag.row;
+    var rows = [];
+    var kids = manageDrag.list.querySelectorAll('.manage-row');
+    for (var i = 0; i < kids.length; i++) rows.push(kids[i]);
+    var idx = rows.indexOf(row);
+    if (idx < 0) return;
+    // 往下：越过下一行的中线就交换
+    if (idx < rows.length - 1) {
+      var next = rows[idx + 1];
+      var r = next.getBoundingClientRect();
+      if (e.clientY > r.top + r.height / 2) {
+        manageDrag.list.insertBefore(next, row);
+        return;
+      }
+    }
+    if (idx > 0) {
+      var prev = rows[idx - 1];
+      var p = prev.getBoundingClientRect();
+      if (e.clientY < p.top + p.height / 2) {
+        manageDrag.list.insertBefore(row, prev);
+      }
+    }
+  }
+  function endManageDrag(e) {
+    if (!manageDrag) return;
+    var list = manageDrag.list;
+    document.removeEventListener('pointermove', onManageDragMove);
+    document.removeEventListener('pointerup', endManageDrag);
+    document.removeEventListener('pointercancel', endManageDrag);
+    manageDrag.row.classList.remove('dragging');
+    manageDrag = null;
+    applyManageOrder(list);
+  }
+  function applyManageOrder(list) {
+    var order = [];
+    var rows = list.querySelectorAll('.manage-row');
+    for (var i = 0; i < rows.length; i++) order.push(rows[i].getAttribute('data-id'));
+    var byId = {}, own = [];
+    for (var k = 0; k < playlists.length; k++) {
+      byId[playlists[k].id] = playlists[k];
+      if (playlists[k].id !== FAV_ID) own.push(playlists[k]);
+    }
+    var newOwn = [];
+    for (var j = 0; j < order.length; j++) {
+      if (byId[order[j]]) newOwn.push(byId[order[j]]);
+    }
+    if (newOwn.length !== own.length) return;   // 数量对不上就不动
+    // 按原数组位置替换自建歌单，「喜欢」等其它项位置不变
+    var rebuilt = [], oi = 0;
+    for (var q = 0; q < playlists.length; q++) {
+      if (playlists[q].id === FAV_ID) rebuilt.push(playlists[q]);
+      else rebuilt.push(newOwn[oi++]);
+    }
+    playlists = rebuilt;
+    manageIds = managedPlaylists();
+    renderHome();
+    saveUi();
+    updateManageSelection();
+  }
+
   function renderManage() {
     var list = manageIds = managedPlaylists();
     var CHECK = ic('check');
@@ -3381,7 +3518,7 @@
         cover.replace('class="playlist-cover ', 'class="manage-cover playlist-cover ') +
         '<span class="manage-meta"><span class="manage-name">' + esc(p.name) + '</span>' +
         '<span class="manage-subtitle">' + p.sids.length + '首</span></span>' +
-        '<span class="drag-handle" aria-hidden="true">' + ic('dragHandle') + '</span></div>';
+        '<span class="drag-handle" data-id="' + esc(p.id) + '" aria-hidden="true" onpointerdown="startManageDrag(event,this)">' + ic('dragHandle') + '</span></div>';
     }
     if (!list.length) {
       html += '<div class="manage-empty">还没有自建歌单<br>回主页点「新建」创建一个</div>';
@@ -3426,12 +3563,17 @@
     var ids = Object.keys(manageSel);
     if (!ids.length) return;
     var n = ids.length;
-    openModal('删除歌单', '<p>确定删除这 ' + n + ' 个歌单吗？<br>只是删除歌单，音频文件不会被删除。</p>', '删除', function(){
-      playlists = playlists.filter(function(p){ return ids.indexOf(p.id) < 0; });
-      manageSel = {};
-      renderManage(); renderHome(); saveUi();
-      toast('已删除 ' + n + ' 个歌单');
-    }, 'm-danger');
+    openConfirmDialog({
+      title: '删除歌单',
+      message: '确定删除这 ' + n + ' 个歌单吗？<br>只是删除歌单，音频文件不会被删除。',
+      okText: '删除',
+      onOk: function(){
+        playlists = playlists.filter(function(p){ return ids.indexOf(p.id) < 0; });
+        manageSel = {};
+        renderManage(); renderHome(); saveUi();
+        toast('已删除 ' + n + ' 个歌单');
+      }
+    });
   }
 
   // ==================== 定时关闭 ====================
@@ -3472,7 +3614,7 @@
   function syncOverlayScrollLock() {
     var timerOpen = document.getElementById('timerOverlay').classList.contains('is-open');
     var pickerOpen = document.getElementById('customTimeOverlay').classList.contains('is-open');
-    var lock = timerOpen || pickerOpen || songOverlayOpen;
+    var lock = timerOpen || pickerOpen || songOverlayOpen || confirmOpen;
     document.documentElement.style.overflow = lock ? 'hidden' : '';
     document.body.style.overflow = lock ? 'hidden' : '';
   }
@@ -4091,17 +4233,22 @@
   function newId() { return 'p' + Date.now() + Math.floor(Math.random() * 1000); }
 
   function promptNewPlaylist() {
-    openModal('新建歌单', '<input class="m-input" id="gInput" placeholder="歌单名称，例如：常听" maxlength="30">',
-      '创建', function(){
-        var name = (document.getElementById('gInput').value || '').trim();
-        if (!name) { toast('请输入歌单名称'); return false; }
+    openConfirmDialog({
+      title: '新建歌单',
+      input: true,
+      placeholder: '请输入歌单名',
+      maxlength: 30,
+      okText: '确定',
+      onOk: function(){
+        var name = (document.getElementById('confirmInput').value || '').trim();
+        if (!name) { toast('请输入歌单名'); return false; }
         playlists.push({ id: newId(), name: name, sids: [] });
         renderHome(); saveUi();
         if (page === 'pl') renderListPage();
         if (songOverlayOpen && document.getElementById('songAddSheet').classList.contains('show')) renderSongAddOptions();
         toast('已创建「' + name + '」');
-      });
-    setTimeout(function(){ var el = document.getElementById('gInput'); if (el) el.focus(); }, 60);
+      }
+    });
   }
 
   function renamePlaylist() {
@@ -4124,13 +4271,17 @@
     var p = playlistById(openPlId);
     if (!p) return;
     if (p.id === FAV_ID) { toast('「喜欢」歌单不可删除'); return; }
-    openModal('删除歌单', '<p>确定删除「' + esc(p.name) + '」吗？<br>只是删除这个歌单，音频文件不会被删除。</p>',
-      '删除', function(){
+    openConfirmDialog({
+      title: '删除歌单',
+      message: '确定删除「' + esc(p.name) + '」吗？<br>只是删除这个歌单，音频文件不会被删除。',
+      okText: '删除',
+      onOk: function(){
         playlists = playlists.filter(function(x){ return x.id !== p.id; });
         openPlId = null;
         showPage('home'); saveUi();
         toast('已删除歌单');
-      }, 'm-danger');
+      }
+    });
   }
 
   function addToPlaylist(plId, sids) {
@@ -4328,13 +4479,17 @@
   }
 
   function clearQueue() {
-    openModal('清空播放列表', '<p>确定清空当前播放列表吗？<br>正在播放的这首会播完为止，歌单和文件不受影响。</p>',
-      '清空', function(){
+    openConfirmDialog({
+      title: '清空播放列表',
+      message: '确定清空当前播放列表吗？<br>正在播放的这首会播完为止，歌单和文件不受影响。',
+      okText: '清空',
+      onOk: function(){
         cmd('clearQueue', '');
         queueSource = '';
         saveUi();
         renderQueueSheet();
-      }, 'm-danger');
+      }
+    });
   }
 
   function openMoreSheet() {
@@ -4410,8 +4565,11 @@
       setPos(e.clientX);
     });
     slider.addEventListener('pointermove', function(e){ if (dragging) setPos(e.clientX); });
-    slider.addEventListener('pointerup', function(){ dragging = false; });
-    slider.addEventListener('pointercancel', function(){ dragging = false; });
+    function sendSpeed() {
+      try { cmd('setSpeed', ppSpeedValue.toFixed(1)); } catch(e) {}
+    }
+    slider.addEventListener('pointerup', function(){ if (dragging) { dragging = false; sendSpeed(); } });
+    slider.addEventListener('pointercancel', function(){ if (dragging) { dragging = false; sendSpeed(); } });
   })();
 
   // ==================== 歌曲操作面板（新设计，全部歌曲 / 歌单详情共用） ====================
@@ -5621,11 +5779,53 @@
     document.getElementById('modalGeneric').className = 'modal-overlay';
     gHandler = null;
   }
+
+  // ==================== 居中确认弹窗（复用 .song-dialog 样式） ====================
+  function openConfirmDialog(opt) {
+    opt = opt || {};
+    confirmCb = opt.onOk || null;
+    confirmHasInput = !!opt.input;
+    document.getElementById('confirmTitle').textContent = opt.title || '';
+    var msg = document.getElementById('confirmMsg');
+    if (confirmHasInput) { msg.style.display = 'none'; msg.innerHTML = ''; }
+    else { msg.style.display = ''; msg.innerHTML = opt.message || ''; }
+    var inp = document.getElementById('confirmInput');
+    if (confirmHasInput) {
+      inp.style.display = '';
+      inp.setAttribute('placeholder', opt.placeholder || '');
+      inp.value = opt.value || '';
+      inp.setAttribute('maxlength', String(opt.maxlength || 30));
+    } else {
+      inp.style.display = 'none';
+      inp.value = '';
+    }
+    document.getElementById('confirmOk').textContent = opt.okText || '确定';
+    document.getElementById('confirmOverlay').classList.add('show');
+    document.getElementById('confirmDialog').classList.add('show');
+    confirmOpen = true;
+    syncOverlayScrollLock();
+    if (confirmHasInput) setTimeout(function(){ try { inp.focus(); } catch(e) {} }, 60);
+  }
+  function closeConfirm() {
+    var inp = document.getElementById('confirmInput');
+    if (inp) inp.blur();
+    document.getElementById('confirmOverlay').classList.remove('show');
+    document.getElementById('confirmDialog').classList.remove('show');
+    confirmOpen = false;
+    confirmCb = null;
+    syncOverlayScrollLock();
+  }
+  function confirmDialogOk() {
+    var cb = confirmCb;
+    if (cb && cb() === false) return;
+    closeConfirm();
+  }
   function openAbout() { document.getElementById('modalAbout').className = 'modal-overlay show'; }
   function closeAbout() { document.getElementById('modalAbout').className = 'modal-overlay'; }
 
   // 返回键：先关面板/弹窗/详情页，再退出批量，再回主页
   window.__handleBack = function() {
+    if (confirmOpen) { closeConfirm(); return true; }
     if (document.getElementById('customTimeOverlay').classList.contains('is-open')) { closeCustomTimePicker(); return true; }
     if (document.getElementById('timerOverlay').classList.contains('is-open')) { closeTimerSheet(); return true; }
     if (ppSpeedOpen) { closePpSpeed(); return true; }
@@ -5670,6 +5870,8 @@
     profileAvatarRel = st.profileAvatarRel || '';
     profileAvatarFocus = st.profileAvatarFocus || '';
     homeCollapsed = !!st.homeCollapsed;
+    try { if (AndroidMusic.getAllowShare) allowAudioShare = !!AndroidMusic.getAllowShare(); } catch(e) {}
+    updateAllowShareSwitch();
     rebuildSongMaps();
     loadProfileImages();
     loadPlaylistCovers();

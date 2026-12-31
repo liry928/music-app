@@ -97,6 +97,7 @@ class BackupStore {
             out.put("profileAvatarFocus", sp.getString("profile_avatar_focus", ""));
             out.put("firstPlayAt", sp.getLong("first_play_at", 0L));
             out.put("homeCollapsed", ui.optBoolean("homeCollapsed", false));
+            out.put("allowShare", sp.getBoolean("allow_audio_share", false));
             JSONObject rels;
             try { rels = new JSONObject(sp.getString(PREF_PL_COVER_REL, "{}")); } catch (Exception e) { rels = new JSONObject(); }
             out.put("allCover", rels.optString("all", ""));
@@ -294,10 +295,14 @@ class BackupStore {
                     .putString("profile_bg_rel", b.optString("profileBg", ""))
                     .putString("profile_avatar_rel", b.optString("profileAvatar", ""))
                     .putString("profile_avatar_focus", b.optString("profileAvatarFocus", ""))
+                    .putBoolean("allow_audio_share", b.optBoolean("allowShare", false))
                     .putLong("first_play_at", b.optLong("firstPlayAt", 0L))
                     .putString(PlaybackService.PREF_STATS, newStats.toString())
                     .apply();
             if (PlaybackService.isRunning()) PlaybackService.cmd(ctx, "reloadStats", "");
+            if (PlaybackService.isRunning()) {
+                PlaybackService.cmd(ctx, "setAllowShare", b.optBoolean("allowShare", false) ? "1" : "0");
+            }
 
             JSONObject res = new JSONObject();
             res.put("ok", true);

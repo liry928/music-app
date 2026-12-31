@@ -17,6 +17,7 @@ import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaMetadataRetriever;
 import android.media.MediaPlayer;
+import android.media.PlaybackParams;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.net.Uri;
@@ -109,6 +110,8 @@ public class PlaybackService extends Service {
     private boolean seeking = false;
     private boolean pauseByFocusLoss = false;
     private boolean ducked = false;
+    private boolean allowAudioShare = false;  // 允许与其他应用同时播放：不申请 / 不响应音频焦点
+    private float playbackSpeed = 1.0f;       // 本次运行内有效，进程重启回到 1.0
     private boolean pendingPlayAfterSeek = false;
     private int errorRetries = 0;
     private boolean switching = false;   // onCompletion 正在切歌，忽略重复触发
@@ -176,6 +179,8 @@ public class PlaybackService extends Service {
         instance = this;
         AppLog.init(this);
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        allowAudioShare = getSharedPreferences(PREF_NAME, MODE_PRIVATE)
+                .getBoolean("allow_audio_share", false);
         loadThread = new HandlerThread("player-load");
         loadThread.start();
         loadHandler = new Handler(loadThread.getLooper());
@@ -450,6 +455,10 @@ public class PlaybackService extends Service {
                 } catch (Exception ignored) {}
             } else if ("setTimerFinish".equals(cmd)) {
                 timerFinishSong = "1".equals(arg) || "true".equals(arg);
+            } else if ("setSpeed".equals(cmd)) {
+                try { setSpeed(Float.parseFloat(arg)); } catch (Exception ignored) {}
+            } else if ("setAllowShare".equals(cmd)) {
+                setAllowAudioShare("1".equals(arg) || "true".equals(arg));
             }
         }
     }
@@ -843,6 +852,7 @@ public class PlaybackService extends Service {
                     player.seekTo(position);
                     playing = true;
                 } else {
+                    applySpeedBeforeStart(player);
                     player.start();
                     markFirstPlay();
                     playing = true;
@@ -918,6 +928,7 @@ public class PlaybackService extends Service {
         requestFocus();
         try {
             if (ducked) restoreDuck(mp);
+            applySpeedBeforeStart(mp);
             mp.start();
             markFirstPlay();
             playing = true;
@@ -935,6 +946,56 @@ public class PlaybackService extends Service {
         try { mp.setVolume(1f, 1f); } catch (Exception ignored) {}
     }
 
+    // ==================== 倍速播放（本次运行内有效） ====================
+
+    /** 播放前套上当前倍速：reset 后参数会丢，所以每次启动 / 加载完成 / 续播都要重新套。 */
+    private void applySpeedBeforeStart(MediaPlayer mp) {
+        if (Math.abs(playbackSpeed - 1.0f) < 0.001f) return;
+        try {
+            PlaybackParams p = mp.getPlaybackParams();
+            p.setSpeed(playbackSpeed);
+            p.setPitch(1.0f);
+            mp.setPlaybackParams(p);
+        } catch (Exception e) {
+            AppLog.w("Play", "应用倍速失败: " + e);
+        }
+    }
+
+    /** 只记录倍速；正在播放时立即生效。暂停时先不碰 player，等续播 / 加载完成再套，避免暂停被自动拉起。 */
+    private void setSpeed(float s) {
+        if (!(s > 0.2f)) s = 1.0f;
+        if (s > 3.0f) s = 3.0f;
+        playbackSpeed = s;
+        if (playing && !loadBusy && !seeking) {
+            try {
+                PlaybackParams p = player.getPlaybackParams();
+                p.setSpeed(playbackSpeed);
+                p.setPitch(1.0f);
+                player.setPlaybackParams(p);
+            } catch (Exception e) {
+                AppLog.w("Play", "设置倍速失败: " + e);
+            }
+        }
+        emitState("tick");
+    }
+
+    // ==================== 允许与其他应用同时播放 ====================
+
+    private void setAllowAudioShare(boolean on) {
+        if (allowAudioShare == on) return;
+        allowAudioShare = on;
+        if (on) {
+            abandonFocus();   // 回调里会因标记被忽略
+            pauseByFocusLoss = false;
+            if (ducked && !loadBusy) {
+                try { player.setVolume(1f, 1f); } catch (Exception ignored) {}
+                ducked = false;
+            }
+        } else if (playing) {
+            requestFocus();
+        }
+    }
+
     private void seek(int pos) {
         if (curUri.isEmpty()) return;
         int upper = duration > 500 ? duration - 500 : Math.max(0, duration - 1);
@@ -949,6 +1010,7 @@ public class PlaybackService extends Service {
 
     private void requestFocus() {
         if (audioManager == null) return;
+        if (allowAudioShare) return;   // 允许同时播放：不申请焦点，其他应用发声时本应用继续播
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             if (focusRequest == null) {
                 focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
@@ -960,6 +1022,7 @@ public class PlaybackService extends Service {
                             @Override
                             public void onAudioFocusChange(int focusChange) {
                                 synchronized (PlaybackService.this) {
+                                    if (allowAudioShare) return;
                                     if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
                                         if (playing) {
                                             AppLog.i("Focus", "LOSS_TRANSIENT 暂停等待恢复");
@@ -991,6 +1054,7 @@ public class PlaybackService extends Service {
             audioManager.requestAudioFocus(new AudioManager.OnAudioFocusChangeListener() {
                 @Override
                 public void onAudioFocusChange(int focusChange) {
+                    if (allowAudioShare) return;
                     if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
                         pauseByFocusLoss = false;
                         setPlaying(false);
@@ -1205,7 +1269,7 @@ public class PlaybackService extends Service {
         if (session == null) return;
         int state = playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED;
         PlaybackState.Builder b = new PlaybackState.Builder()
-                .setState(state, getCurrentPosition(), 1.0f)
+                .setState(state, getCurrentPosition(), playbackSpeed)
                 .setBufferedPosition(duration)
                 .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
                         | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT
@@ -1314,6 +1378,7 @@ public class PlaybackService extends Service {
         i.putExtra("position", getCurrentPosition());
         i.putExtra("duration", duration);
         i.putExtra("playing", playing);
+        i.putExtra("speed", playbackSpeed);
         i.putExtra("mode", mode);
         i.putExtra("uri", curUri);
         i.putExtra("title", curTitle);

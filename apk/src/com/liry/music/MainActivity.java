@@ -95,6 +95,7 @@ public class MainActivity extends Activity {
                 o.put("position", intent.getIntExtra("position", 0));
                 o.put("duration", intent.getIntExtra("duration", 0));
                 o.put("playing", intent.getBooleanExtra("playing", false));
+                o.put("speed", intent.getFloatExtra("speed", 1.0f));
                 String m = intent.getStringExtra("mode");
                 o.put("mode", m == null ? "" : m);
                 String u = intent.getStringExtra("uri");
@@ -1259,6 +1260,20 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String getTimer() {
             return PlaybackService.timerJson();
+        }
+
+        @JavascriptInterface
+        public boolean getAllowShare() {
+            return prefs.getBoolean("allow_audio_share", false);
+        }
+
+        @JavascriptInterface
+        public void setAllowShare(final boolean on) {
+            prefs.edit().putBoolean("allow_audio_share", on).apply();
+            if (PlaybackService.isRunning()) {
+                PlaybackService.cmd(MainActivity.this, "setAllowShare", on ? "1" : "0");
+            }
+            BackupStore.scheduleWrite(MainActivity.this);
         }
 
         @JavascriptInterface
