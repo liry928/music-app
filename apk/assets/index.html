@@ -7,7 +7,7 @@
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   button, .pp-icon-btn, .pp-ctrl, .pp-song-item, .pp-tab,
-  .sheet .opt, .sheet .cancel, .m-item, .gear, .more, .back, .pp-back { touch-action: manipulation; }
+  .sheet .opt, .sheet .cancel, .gear, .more, .back, .pp-back { touch-action: manipulation; }
   body { margin: 0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
          background: #f4f5f7; color: #1a1a1c; }
   .hidden { display: none !important; }
@@ -258,9 +258,8 @@
   .bb-act { border: none; background: transparent; padding: 6px 10px; display: flex; flex-direction: column;
             align-items: center; gap: 4px; color: #4a4f57; font-size: 12px; font-weight: 500;
             cursor: pointer; white-space: nowrap; }
-  .bb-act svg { width: 22px; height: 22px; }
+  .bb-act svg { width: 24px; height: 24px; }
   .bb-act:disabled { opacity: .35; cursor: default; }
-  .bb-act.danger { color: #ff3b30; }
 
   /* ---------- 弹窗 ---------- */
   .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.4);
@@ -277,18 +276,6 @@
   .m-cancel { background: #e5e5ea; color: #1c1c1e; }
   .m-ok { background: #3a6df0; color: #fff; }
   .m-danger { background: #ff3b30; color: #fff; }
-  .m-item { display: flex; align-items: center; gap: 10px; padding: 12px 4px; border-bottom: 1px solid #f0f0f3;
-            font-size: 15px; cursor: pointer; }
-  .m-item .mi-cover { width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0; overflow: hidden;
-            display: flex; align-items: center; justify-content: center; background: linear-gradient(140deg, #5b8cff, #3a6df0); }
-  .m-item .mi-cover svg { width: 19px; height: 19px; color: #fff; }
-  .m-item .mi-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .m-item .mi-cover.fav { background: linear-gradient(135deg, #FF95A5 0%, #FF8F9E 50%, #FF8490 100%); }
-  .m-item .mi-cover.c1 { background: linear-gradient(140deg, #ff8f9c, #ff5c6c); }
-  .m-item .mi-cover.c2 { background: linear-gradient(140deg, #66d6c4, #2bb8a4); }
-  .m-item .mi-cover.c3 { background: linear-gradient(140deg, #ffc46b, #f59b3c); }
-  .m-item:last-child { border-bottom: none; }
-  .m-item.on { color: #3a6df0; font-weight: 600; }
   .m-input { width: 100%; border: 1px solid #d1d1d6; border-radius: 10px; padding: 11px 12px; font-size: 15px;
              outline: none; font-family: inherit; }
   .m-input:focus { border-color: #3a6df0; }
@@ -375,7 +362,7 @@
                 display: flex; align-items: center; justify-content: center; cursor: pointer; }
   .cover-edit svg { width: 100%; height: 100%; display: block; }
   .pl-name { font-size: 21px; font-weight: 800; margin-top: 14px; letter-spacing: .5px; text-align: center; }
-  .pl-from { font-size: 14px; color: #9aa0a6; margin-top: 8px; }
+  .pl-from { font-size: 14px; color: #9aa0a6; margin-top: 5px; }
   .hero-actions { display: flex; gap: 95px; margin-top: 10px; }
   .hero-act { border: none; background: transparent; display: flex; flex-direction: column; align-items: center;
               gap: 8px; color: #1a1a1a; cursor: pointer; padding: 0; }
@@ -2057,15 +2044,15 @@
 <!-- 批量操作栏：下一首播放、添加、删除 -->
 <div class="batchbar" id="batchBar">
   <button class="bb-act" id="batchNextPlay" onclick="batchNextPlay()" disabled>
-    <svg data-ic="batchNext"></svg>
+    <svg data-ic="sheetNext"></svg>
     <span>下一首播放</span>
   </button>
   <button class="bb-act" id="batchAddTo" onclick="batchAddTo()" disabled>
-    <svg data-ic="batchAdd"></svg>
+    <svg data-ic="sheetAdd"></svg>
     <span>添加</span>
   </button>
-  <button class="bb-act danger" id="batchDelete" onclick="batchDelete()" disabled>
-    <svg data-ic="batchDelete"></svg>
+  <button class="bb-act" id="batchDelete" onclick="batchDelete()" disabled>
+    <svg data-ic="sheetDelete"></svg>
     <span>删除</span>
   </button>
 </div>
@@ -4224,25 +4211,7 @@
     playNextItems(uris, titles, '已选 ' + uris.length + ' 首');
     cancelBatch();
   }
-  // 小歌单封面（选择歌单弹窗里用）
-  function plThumbHtml(key, cls) {
-    if (key === FAV_ID) return '<span class="mi-cover fav">' + ic('heartFill') + '</span>';
-    var src = playlistCovers && playlistCovers[key];
-    if (src) return '<span class="mi-cover"><img src="' + esc(src) + '" alt=""' + focusAttr(playlistCoverFocus[key]) + '></span>';
-    return '<span class="mi-cover' + (cls ? ' ' + cls : '') + '">' + ic('music') + '</span>';
-  }
-  function playlistPickerHtml() {
-    var html = '';
-    for (var i = 0; i < playlists.length; i++) {
-      if (batchWhere === 'pl' && playlists[i].id === openPlId) continue;  // 不往当前歌单里添加
-      html += '<div class="m-item" data-id="' + playlists[i].id + '" onclick="pickItem(this)">' +
-        plThumbHtml(playlists[i].id, 'c' + (i % 3 + 1)) + esc(playlists[i].name) +
-        '<span style="margin-left:auto;color:#8e8e93;font-size:13px;">' +
-        playlists[i].sids.length + ' 首</span></div>';
-    }
-    return html;
-  }
-  // 批量添加：把已选歌曲加进别的歌单（当前所在歌单不出现）
+  // 批量添加：复用歌曲操作面板的「添加到歌单」多选层（当前所在歌单禁用）
   function batchAddTo() {
     var sids = Object.keys(batchSel);
     if (!sids.length) return;
@@ -4252,53 +4221,22 @@
       pickable++;
     }
     if (!pickable) { toast('没有其他歌单可添加，请先新建歌单'); return; }
-    openModal('添加到哪个歌单', playlistPickerHtml(), '添加', function(){
-      var sel = document.querySelector('#gBody .m-item.on');
-      if (!sel) { toast('请选择一个歌单'); return false; }
-      var plId = sel.getAttribute('data-id');
-      var p2 = playlistById(plId);
-      var n2 = addToPlaylist(plId, sids);
-      cancelBatch();
-      toast('已加入 ' + n2 + ' 首到「' + p2.name + '」' + (n2 < sids.length ? '，跳过 ' + (sids.length - n2) + ' 首重复' : ''));
-    });
+    songSheetCtx = { kind: 'batchAdd', sids: sids };
+    songAddSel = {};
+    renderSongAddOptions();
+    showSongOverlay('add');
   }
-  // 批量删除：从当前歌单移除已选歌曲（喜欢歌单即取消喜欢）
+  // 批量删除：复用歌曲操作面板的居中删除确认框
   function batchDelete() {
     var ids = Object.keys(batchSel);
     if (!ids.length) return;
     if (batchWhere === 'all') { toast('全部歌曲不能删除歌曲'); return; }
     var p = playlistById(openPlId);
     if (!p) return;
-    var count = ids.length;
-    var sure = p.id === FAV_ID
-      ? '确定把这 ' + count + ' 首从「喜欢」中移除吗？'
-      : '确定从「' + esc(p.name) + '」移除这 ' + count + ' 首歌吗？<br>音频文件不会被删除。';
-    openModal('批量删除', '<p>' + sure + '</p>', '删除', function(){
-      var before = p.sids.length;
-      p.sids = p.sids.filter(function(u){ return ids.indexOf(u) < 0; });
-      var removed = before - p.sids.length;
-      cancelBatch();
-      renderHome(); saveUi(); updatePlayer();
-      if (ppQueueOpen) renderQueueSheet();
-      toast('已从「' + p.name + '」移除 ' + removed + ' 首');
-    }, 'm-danger');
-  }
-
-  function pickItem(el) {
-    var items = document.querySelectorAll('#gBody .m-item');
-    for (var i = 0; i < items.length; i++) items[i].className = 'm-item';
-    el.className = 'm-item on';
-  }
-  function pickPlaylistForUri(sid) {
-    if (!playlists.length) { promptNewPlaylist(); return; }
-    openModal('添加到哪个歌单', playlistPickerHtml(), '添加', function(){
-      var sel = document.querySelector('#gBody .m-item.on');
-      if (!sel) { toast('请选择一个歌单'); return false; }
-      var plId = sel.getAttribute('data-id');
-      var p = playlistById(plId);
-      var n = addToPlaylist(plId, [sid]);
-      toast(n ? '已添加到「' + p.name + '」' : '已在「' + p.name + '」中');
-    });
+    songSheetCtx = { kind: 'batchDelete', sids: ids, plId: p.id };
+    document.getElementById('songDeleteMsg').innerHTML =
+      '确定将这 ' + ids.length + ' 首歌从“' + esc(p.name) + '”中移除？';
+    showSongOverlay('delete');
   }
 
   // ==================== 弹窗头部封面：歌曲按钮用歌曲封面，歌单按钮用歌单封面 ====================
@@ -4620,6 +4558,7 @@
       setSongLayer('delete');
       return;
     }
+    var pickedIds = Object.keys(songAddSel);
     closeSongOverlay();
     if (action === 'next') {
       if (c.missing || !c.uri) { toast('文件已失效，无法播放'); return; }
@@ -4628,17 +4567,37 @@
       if (c.missing || !c.uri) { toast('文件已失效，无法分享'); return; }
       try { AndroidMusic.shareSong(c.uri, sidName(c.sid)); } catch(e) { toast('无法分享'); }
     } else if (action === 'addConfirm') {
-      var ids = Object.keys(songAddSel);
+      var ids = pickedIds;
       if (!ids.length) { toast('请至少选择一个歌单'); return; }
+      var sidsAdd = c.kind === 'batchAdd' ? (c.sids || []) : [c.sid];
       var added = 0, names = [];
       for (var k = 0; k < ids.length; k++) {
         var pl = playlistById(ids[k]);
         if (!pl) continue;
-        added += addToPlaylist(ids[k], [c.sid]);
+        added += addToPlaylist(ids[k], sidsAdd);
         names.push(pl.name);
       }
-      toast(added ? '已添加到 ' + names.join('、') : '已在所选歌单中');
+      if (c.kind === 'batchAdd') {
+        var total = sidsAdd.length * names.length;
+        cancelBatch();
+        toast(added ? '已加入 ' + sidsAdd.length + ' 首到 ' + names.join('、')
+          + (added < total ? '，跳过 ' + (total - added) + ' 首重复' : '') : '已在所选歌单中');
+      } else {
+        toast(added ? '已添加到 ' + names.join('、') : '已在所选歌单中');
+      }
     } else if (action === 'deleteConfirm') {
+      if (c.kind === 'batchDelete') {
+        var pb = playlistById(c.plId) || playlistById(openPlId);
+        if (!pb) return;
+        var before = pb.sids.length;
+        pb.sids = pb.sids.filter(function(u){ return c.sids.indexOf(u) < 0; });
+        var removed = before - pb.sids.length;
+        cancelBatch();
+        renderHome(); saveUi(); updatePlayer();
+        if (ppQueueOpen) renderQueueSheet();
+        toast('已从「' + pb.name + '」移除 ' + removed + ' 首');
+        return;
+      }
       var p2 = playlistById(openPlId);
       if (!p2) return;
       p2.sids.splice(Number(c.idx), 1);
