@@ -267,20 +267,19 @@
   .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.4);
                    z-index: 2000; display: none; align-items: center; justify-content: center; }
   .modal-overlay.show { display: flex; }
-  .modal-content { width: calc(100% - 32px); max-width: 480px; background: #fff; border-radius: 16px;
-                   padding: 22px 20px 16px 20px; max-height: 76vh; display: flex; flex-direction: column; }
-  .modal-content h3 { margin: 0 0 10px 0; font-size: 18px; }
-  .modal-content p { font-size: 14px; color: #48484a; line-height: 1.7; margin: 0; }
+  .modal-content { width: min(310px, 84%); max-width: 480px; background: #f6f6f7; border-radius: 22px;
+                   padding: 28px 24px 22px; max-height: 76vh; display: flex; flex-direction: column; }
+  .modal-content h3 { margin: 0 0 10px 0; font-size: 19px; font-weight: 700; text-align: center; }
+  .modal-content p { font-size: 16px; color: #222; line-height: 1.55; margin: 0; text-align: center; }
   .modal-body { overflow-y: auto; flex: 1 1 auto; margin: 4px 0; }
-  .modal-actions { display: flex; gap: 10px; margin-top: 14px; }
-  .modal-actions button { flex: 1; border: none; border-radius: 10px; padding: 12px; font-size: 15px;
+  .modal-actions { display: flex; gap: 16px; margin-top: 26px; }
+  .modal-actions button { flex: 1; height: 50px; border: none; border-radius: 25px; padding: 0 12px; font-size: 16px;
                           font-weight: 500; cursor: pointer; }
-  .m-cancel { background: #e5e5ea; color: #1c1c1e; }
-  .m-ok { background: #3a6df0; color: #fff; }
-  .m-danger { background: #ff3b30; color: #fff; }
-  .m-input { width: 100%; border: 1px solid #d1d1d6; border-radius: 10px; padding: 11px 12px; font-size: 15px;
-             outline: none; font-family: inherit; }
-  .m-input:focus { border-color: #3a6df0; }
+  .m-cancel { background: #fbfbfc; color: #202124; box-shadow: 0 5px 14px rgba(0,0,0,.055); }
+  .m-ok { color: #fff; background: linear-gradient(135deg, #35c4f7, #2f9bff); box-shadow: 0 6px 16px rgba(47,155,255,.16); }
+  .m-danger { color: #fff; background: linear-gradient(135deg, #35c4f7, #2f9bff); box-shadow: 0 6px 16px rgba(47,155,255,.16); }
+  .m-input { width: 100%; border: 1px solid #e2e2e2; border-radius: 8px; background: #efefef; padding: 0 14px;
+             height: 44px; font-size: 16px; color: #1a1a1a; caret-color: #2f9bff; outline: none; font-family: inherit; }
   .log-pre { margin: 0; font-size: 11px; line-height: 1.55; color: #2c2c2e; white-space: pre-wrap;
              word-break: break-all; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 
@@ -1187,7 +1186,7 @@
     .timer-overlay {
       position: fixed;
       inset: 0;
-      z-index: 100;
+      z-index: 2600;
       width: 100%;
       max-width: 430px;
       margin: 0 auto;
@@ -1333,7 +1332,7 @@
     .time-picker-overlay {
       position: fixed;
       inset: 0;
-      z-index: 110;
+      z-index: 2700;
       width: 100%;
       max-width: 430px;
       margin: 0 auto;
@@ -2296,7 +2295,7 @@
 <div id="modalAbout" class="modal-overlay" onclick="if(event.target===this)closeAbout()">
   <div class="modal-content">
     <h3>关于</h3>
-    <p>音乐 <span id="versionText"></span><br>开源协议：MIT<br>纯本地播放，不上传任何数据。</p>
+    <p>音乐 <span id="versionText"></span> · MIT</p>
     <div class="modal-actions">
       <button class="m-ok" onclick="closeAbout()">知道了</button>
     </div>
@@ -2426,6 +2425,7 @@
   var songOverlayLayer = '';
   var confirmOpen = false;
   var confirmCb = null;
+  var confirmCancelCb = null;
   var confirmHasInput = false;
   var allowAudioShare = false;
   var listDirty = false;   // 详情页开着时列表先不重画，关闭后再补
@@ -2796,12 +2796,11 @@
     var d = bk.data || {};
     var when = backupTimeText(d.savedAt);
     var n = (d.playlists || []).length;
-    var body = '<p>音频文件夹里发现了备份' + (when ? '（' + esc(when) + '）' : '') +
-      '，包含 ' + n + ' 个歌单。</p><p>恢复会用备份覆盖当前歌单、喜欢、封面和播放统计。</p>';
-    openModal('发现备份', body, '覆盖并恢复', function(){
-      holdBackup(false);
-      restoreFromBackup(bk.raw);
-      return true;
+    var msg = '发现备份' + (when ? '（' + esc(when) + '）' : '') + '，含 ' + n + ' 个歌单。<br>恢复会覆盖当前数据？';
+    openConfirmDialog({
+      title: '发现备份', message: msg, okText: '覆盖并恢复',
+      onOk: function(){ holdBackup(false); restoreFromBackup(bk.raw); },
+      onCancel: function(){ holdBackup(false); }
     });
   }
   // 手工恢复：确认后覆盖
@@ -2810,13 +2809,12 @@
     if (!bk) { toast('音频文件夹里没有找到备份'); return; }
     var d = bk.data || {};
     var when = backupTimeText(d.savedAt);
-    var body = '<p>备份在音频文件夹里' + (when ? '（保存于 ' + esc(when) + '）' : '') + '。</p>' +
-      '<p>恢复会用备份覆盖当前歌单、喜欢、封面和播放统计。</p>';
+    var msg = '备份保存于' + (when ? ' ' + esc(when) : '') + '。<br>恢复会覆盖当前数据？';
     holdBackup(true);
-    openModal('从备份恢复', body, '覆盖并恢复', function(){
-      holdBackup(false);
-      restoreFromBackup(bk.raw);
-      return true;
+    openConfirmDialog({
+      title: '从备份恢复', message: msg, okText: '覆盖并恢复',
+      onOk: function(){ holdBackup(false); restoreFromBackup(bk.raw); },
+      onCancel: function(){ holdBackup(false); }
     });
   }
 
@@ -2881,8 +2879,11 @@
   function purgeMissing() {
     var n = missingCount();
     if (!n) { toast('没有失效歌曲'); return; }
-    openModal('清理失效歌曲', '<p>将从歌单中移除 ' + n + ' 首找不到文件的歌曲。<br>音频文件本身不会被删除。</p>',
-      '清理', function(){
+    openConfirmDialog({
+      title: '清理失效歌曲',
+      message: '移除 ' + n + ' 首失效歌曲？',
+      okText: '清理',
+      onOk: function(){
         for (var i = 0; i < playlists.length; i++) {
           var p = playlists[i];
           p.sids = p.sids.filter(function(sid){
@@ -2895,7 +2896,8 @@
         rebuildSongMaps();
         renderHome(); renderListPage(); saveUi();
         toast('已清理 ' + n + ' 首失效歌曲');
-      }, 'm-danger');
+      }
+    });
   }
 
   // ==================== 服务状态 ====================
@@ -3357,16 +3359,15 @@
     } catch(e) {}
   }
   function promptSignature() {
-    openModal('个性签名', '<input class="m-input" id="gInput" maxlength="40" placeholder="写一句想说的话">', '保存', function(){
-      var v = (document.getElementById('gInput').value || '').replace(/^\s+|\s+$/g, '');
-      signatureText = v;
-      renderProfile(); saveUi();
-      toast('个性签名已更新');
+    openConfirmDialog({
+      title: '个性签名', input: true, value: signatureText || '', placeholder: '写一句想说的话', maxlength: 40, okText: '保存',
+      onOk: function(){
+        var v = (document.getElementById('confirmInput').value || '').replace(/^\s+|\s+$/g, '');
+        signatureText = v;
+        renderProfile(); saveUi();
+        toast('个性签名已更新');
+      }
     });
-    setTimeout(function(){
-      var el = document.getElementById('gInput');
-      if (el) { el.value = signatureText || ''; el.focus(); el.select(); }
-    }, 60);
   }
   function pickProfileBg() {
     if (!AndroidMusic.setProfileBgRel) { toast('当前版本不支持'); return; }
@@ -3521,7 +3522,7 @@
         '<span class="drag-handle" data-id="' + esc(p.id) + '" aria-hidden="true" onpointerdown="startManageDrag(event,this)">' + ic('dragHandle') + '</span></div>';
     }
     if (!list.length) {
-      html += '<div class="manage-empty">还没有自建歌单<br>回主页点「新建」创建一个</div>';
+      html += '<div class="manage-empty">还没有自建歌单</div>';
     }
     var el = document.getElementById('manageList');
     if (el) el.innerHTML = html;
@@ -3565,7 +3566,7 @@
     var n = ids.length;
     openConfirmDialog({
       title: '删除歌单',
-      message: '确定删除这 ' + n + ' 个歌单吗？<br>只是删除歌单，音频文件不会被删除。',
+      message: '确定删除这 ' + n + ' 个歌单吗？',
       okText: '删除',
       onOk: function(){
         playlists = playlists.filter(function(p){ return ids.indexOf(p.id) < 0; });
@@ -4168,17 +4169,16 @@
     if (page === 'all' || page === 'pl') startBatch(page === 'all' ? 'all' : 'pl');
   }
   function promptNickname() {
-    openModal('修改昵称', '<input class="m-input" id="gInput" maxlength="20" placeholder="例如：liry">', '保存', function(){
-      var v = (document.getElementById('gInput').value || '').replace(/^\s+|\s+$/g, '');
-      nickname = v || '我的音乐';
-      renderHome(); renderProfile(); saveUi();
-      if (page !== 'home') renderListPage();
-      toast('昵称已更新');
+    openConfirmDialog({
+      title: '修改昵称', input: true, value: nickname, placeholder: '请输入昵称', maxlength: 20, okText: '保存',
+      onOk: function(){
+        var v = (document.getElementById('confirmInput').value || '').replace(/^\s+|\s+$/g, '');
+        nickname = v || '我的音乐';
+        renderHome(); renderProfile(); saveUi();
+        if (page !== 'home') renderListPage();
+        toast('昵称已更新');
+      }
     });
-    setTimeout(function(){
-      var el = document.getElementById('gInput');
-      if (el) { el.value = nickname; el.focus(); el.select(); }
-    }, 60);
   }
 
   // ==================== 播放 ====================
@@ -4255,16 +4255,15 @@
     var p = playlistById(openPlId);
     if (!p) return;
     if (p.id === FAV_ID) { toast('「喜欢」歌单不可改名'); return; }
-    openModal('改名', '<input class="m-input" id="gInput" maxlength="30">', '保存', function(){
-      var name = (document.getElementById('gInput').value || '').trim();
-      if (!name) { toast('请输入歌单名称'); return false; }
-      p.name = name;
-      renderHome(); renderListPage(); saveUi();
+    openConfirmDialog({
+      title: '改名', input: true, value: p.name, placeholder: '请输入歌单名', maxlength: 30, okText: '保存',
+      onOk: function(){
+        var name = (document.getElementById('confirmInput').value || '').trim();
+        if (!name) { toast('请输入歌单名'); return false; }
+        p.name = name;
+        renderHome(); renderListPage(); saveUi();
+      }
     });
-    setTimeout(function(){
-      var el = document.getElementById('gInput');
-      if (el) { el.value = p.name; el.focus(); el.select(); }
-    }, 60);
   }
 
   function deletePlaylist() {
@@ -4273,7 +4272,7 @@
     if (p.id === FAV_ID) { toast('「喜欢」歌单不可删除'); return; }
     openConfirmDialog({
       title: '删除歌单',
-      message: '确定删除「' + esc(p.name) + '」吗？<br>只是删除这个歌单，音频文件不会被删除。',
+      message: '确定删除「' + esc(p.name) + '」吗？',
       okText: '删除',
       onOk: function(){
         playlists = playlists.filter(function(x){ return x.id !== p.id; });
@@ -4481,7 +4480,7 @@
   function clearQueue() {
     openConfirmDialog({
       title: '清空播放列表',
-      message: '确定清空当前播放列表吗？<br>正在播放的这首会播完为止，歌单和文件不受影响。',
+      message: '确定清空播放列表吗？',
       okText: '清空',
       onOk: function(){
         cmd('clearQueue', '');
@@ -5784,6 +5783,7 @@
   function openConfirmDialog(opt) {
     opt = opt || {};
     confirmCb = opt.onOk || null;
+    confirmCancelCb = opt.onCancel || null;
     confirmHasInput = !!opt.input;
     document.getElementById('confirmTitle').textContent = opt.title || '';
     var msg = document.getElementById('confirmMsg');
@@ -5804,20 +5804,26 @@
     document.getElementById('confirmDialog').classList.add('show');
     confirmOpen = true;
     syncOverlayScrollLock();
-    if (confirmHasInput) setTimeout(function(){ try { inp.focus(); } catch(e) {} }, 60);
+    if (confirmHasInput) setTimeout(function(){
+      try { inp.focus(); if (inp.value) inp.select(); } catch(e) {}
+    }, 60);
   }
   function closeConfirm() {
     var inp = document.getElementById('confirmInput');
     if (inp) inp.blur();
+    var cancelCb = confirmCancelCb;
     document.getElementById('confirmOverlay').classList.remove('show');
     document.getElementById('confirmDialog').classList.remove('show');
     confirmOpen = false;
     confirmCb = null;
+    confirmCancelCb = null;
     syncOverlayScrollLock();
+    if (cancelCb) cancelCb();
   }
   function confirmDialogOk() {
     var cb = confirmCb;
     if (cb && cb() === false) return;
+    confirmCancelCb = null;
     closeConfirm();
   }
   function openAbout() { document.getElementById('modalAbout').className = 'modal-overlay show'; }
