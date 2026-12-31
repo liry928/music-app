@@ -39,6 +39,8 @@
   .sheet .hd .cv.cv-img { overflow: hidden; padding: 0; }
   .sheet .hd .cv.cv-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .sheet .hd .cv.cv-fav { background: linear-gradient(135deg, #FF95A5 0%, #FF8F9E 50%, #FF8490 100%); }
+  .sheet .hd .cv.cv-disc { background: transparent; padding: 0; }
+  .sheet .hd .cv.cv-disc img { width: 100%; height: 100%; object-fit: contain; display: block; }
   .sheet .hd .cv.c1 { background: linear-gradient(140deg, #ff8f9c, #ff5c6c); }
   .sheet .hd .cv.c2 { background: linear-gradient(140deg, #66d6c4, #2bb8a4); }
   .sheet .hd .cv.c3 { background: linear-gradient(140deg, #ffc46b, #f59b3c); }
@@ -131,7 +133,7 @@
   /* 内置封面是带透明角的圆形图，不用裁切；用户自定义的方形封面才需要圆角裁切 */
   .pp-cover-side img.clip, .pp-cover.clip { border-radius: 50%; }
 
-  .pp-side-actions { position: absolute; right: 22px; top: 79%; display: flex; flex-direction: column; gap: 24px; }
+  .pp-side-actions { position: absolute; right: 22px; top: 79%; z-index: 4; display: flex; flex-direction: column; gap: 24px; }
   .pp-side-actions .pp-icon-btn { background: #fff; box-shadow: 0 4px 12px rgba(31,45,61,.08);
                                   width: 38px; height: 38px; border-radius: 14px; }
   .pp-side-actions .pp-icon-btn.liked { color: #ff4d5e; }
@@ -2223,6 +2225,15 @@
              inputmode="text" enterkeyhint="done" oninput="syncNewPlBtn()"
              onkeydown="if(event.key==='Enter'){event.preventDefault();newPlConfirm();}">
       <button class="new-pl-ok" id="newPlOk" type="button" onclick="newPlConfirm()">确定</button>
+    </div>
+  </div>
+
+  <div class="song-layer new-pl-sheet" id="artistNewSheet">
+    <div class="new-pl-bar">
+      <input id="newArtistName" type="text" placeholder="请输入歌手名" maxlength="40" autocomplete="off"
+             inputmode="text" enterkeyhint="done" oninput="syncArtistNewBtn()"
+             onkeydown="if(event.key==='Enter'){event.preventDefault();artistNewConfirm();}">
+      <button class="new-pl-ok" id="artistNewOk" type="button" onclick="artistNewConfirm()">确定</button>
     </div>
   </div>
 
@@ -4409,12 +4420,14 @@
     document.getElementById('songActionSheet').classList.toggle('show', layer === 'action');
     document.getElementById('songAddSheet').classList.toggle('show', layer === 'add');
     document.getElementById('songNewSheet').classList.toggle('show', layer === 'new');
+    document.getElementById('artistNewSheet').classList.toggle('show', layer === 'newArtist');
     document.getElementById('songDeleteDialog').classList.toggle('show', layer === 'delete');
   }
   // 点遮罩空白：新建歌单层 → 回到添加到歌单；其它层 → 全部关闭
   function onSongOverlayClick(e) {
     if (e.target !== e.currentTarget) return;
     if (songOverlayLayer === 'new') { closeNewPlSheet(); return; }
+    if (songOverlayLayer === 'newArtist') { closeArtistNewSheet(); return; }
     closeSongOverlay();
   }
   function syncNewPlBtn() {
@@ -4675,8 +4688,8 @@
     if (artistCoverSheetOpen) renderArtistCoverSheet(false);
   }
   function renderArtistCoverSheet(scrollTop) {
-    var h = '<div class="hd">' + songCoverHead(curUri) + '<div class="hinfo">' +
-      '<div class="nm">歌手封面</div><div class="sb">每首歌手可设置两张，按歌曲顺序交替；歌曲自带封面优先，没有自带封面时显示这里设置的图；点图片可拖动选择圆形框里显示的位置</div></div></div>';
+    var h = '<div class="hd"><div class="cv cv-disc"><img src="' + MUSIC_DEFAULT_COVER + '" alt=""></div><div class="hinfo">' +
+      '<div class="nm">歌手封面</div><div class="sb">两张封面按歌曲顺序交替。</div></div></div>';
     var arts = knownArtists();
     for (var i = 0; i < arts.length; i++) {
       var a = arts[i];
@@ -4692,7 +4705,7 @@
           '</button>' +
         '</div></div>';
     }
-    h += '<div class="opt" onclick="addArtistPrompt()">' + ic('listplus') + '<span>添加歌手…</span></div>';
+    h += '<div class="opt" onclick="openArtistNewSheet()">' + ic('listplus') + '<span>添加歌手…</span></div>';
     h += '<div class="cancel" onclick="closeSheet()">关闭</div>';
     document.getElementById('sheetBody').innerHTML = h;
     if (scrollTop) document.getElementById('sheet').scrollTop = 0;
@@ -4702,22 +4715,51 @@
     if (!v) return [null, null];
     return [v.c1 || null, v.c2 || null];
   }
-  function addArtistPrompt() {
-    openModal('添加歌手', '<input class="m-input" id="gInput" placeholder="歌手名（与歌曲里的歌手一致）" maxlength="40">',
-      '添加', function(){
-        var name = (document.getElementById('gInput').value || '').trim();
-        if (!name) { toast('请输入歌手名'); return false; }
-        try {
-          if (AndroidMusic.addArtistCoverName) {
-            var raw = AndroidMusic.addArtistCoverName(name);
-            var m = JSON.parse(raw || '{}');
-            artistCovers = m;
-          } else {
-            artistCovers[name] = artistCovers[name] || { c1: '', c2: '' };
-          }
-        } catch(e) { artistCovers[name] = artistCovers[name] || { c1: '', c2: '' }; }
-        openArtistCoverSheet();
-      });
+  // 添加歌手：底部输入栏独立页，样式和新建歌单一致（不是叠在歌手封面面板上）
+  function syncArtistNewBtn() {
+    var inp = document.getElementById('newArtistName');
+    var btn = document.getElementById('artistNewOk');
+    if (inp && btn) btn.classList.toggle('on', (inp.value || '').trim().length > 0);
+  }
+  function openArtistNewSheet() {
+    closeSheet();               // 先收起歌手封面面板
+    var inp = document.getElementById('newArtistName');
+    if (inp) inp.value = '';
+    syncArtistNewBtn();
+    document.getElementById('songOverlay').classList.add('show');
+    setSongLayer('newArtist');
+    songOverlayOpen = true;
+    songSheetCtx = null;
+    songAddSel = {};
+    syncOverlayScrollLock();
+    setTimeout(function(){ if (inp) inp.focus(); }, 80);
+  }
+  function closeArtistNewSheet() {
+    var inp = document.getElementById('newArtistName');
+    if (inp) inp.blur();
+    document.getElementById('songOverlay').classList.remove('show');
+    setSongLayer('');
+    songOverlayOpen = false;
+    songSheetCtx = null;
+    songAddSel = {};
+    syncOverlayScrollLock();
+    openArtistCoverSheet();     // 回到歌手封面面板
+  }
+  function artistNewConfirm() {
+    var inp = document.getElementById('newArtistName');
+    var name = inp ? (inp.value || '').trim() : '';
+    if (!name) return;
+    try {
+      if (AndroidMusic.addArtistCoverName) {
+        var raw = AndroidMusic.addArtistCoverName(name);
+        var m = JSON.parse(raw || '{}');
+        artistCovers = m;
+      } else {
+        artistCovers[name] = artistCovers[name] || { c1: '', c2: '' };
+      }
+    } catch(e) { artistCovers[name] = artistCovers[name] || { c1: '', c2: '' }; }
+    if (inp) { inp.value = ''; inp.blur(); }
+    closeArtistNewSheet();
   }
   function pickArtistCover(artist, slot) { pickArtistCoverImpl(artist, slot, false); }
   function pickArtistCoverImpl(artist, slot, forcePick) {
@@ -5586,6 +5628,7 @@
     if (coverFocusState) { cancelCoverFocus(); return true; }
     if (songOverlayOpen) {
       if (songOverlayLayer === 'new') { closeNewPlSheet(); return true; }
+      if (songOverlayLayer === 'newArtist') { closeArtistNewSheet(); return true; }
       closeSongOverlay(); return true;
     }
     if (document.getElementById('plEditView').classList.contains('show')) { closePlEdit(); return true; }
