@@ -4689,7 +4689,7 @@
   }
   function renderArtistCoverSheet(scrollTop) {
     var h = '<div class="hd"><div class="cv cv-disc"><img src="' + MUSIC_DEFAULT_COVER + '" alt=""></div><div class="hinfo">' +
-      '<div class="nm">歌手封面</div><div class="sb">两张封面按歌曲顺序交替。</div></div></div>';
+      '<div class="nm">歌手封面</div><div class="sb">两张封面按歌曲顺序交替</div></div></div>';
     var arts = knownArtists();
     for (var i = 0; i < arts.length; i++) {
       var a = arts[i];
@@ -5483,7 +5483,12 @@
     if (!stage || !pp) return;
     var vw = pp.clientWidth || window.innerWidth || 0;
     var vh = pp.clientHeight || window.innerHeight || 0;
+    // 输入框聚焦（键盘弹出）时窗口变矮只是键盘占位，详情页不该跟着缩小，
+    // 用键盘弹出前的完整高度算缩放系数，并锁定原高度，让后面的页面保持原样。
+    var kbUp = isEditableFocused() && fullViewportHeight > vh;
+    if (kbUp) vh = fullViewportHeight;
     if (vw <= 0 || vh <= 0) return;   // 页面还没显示，量不到尺寸
+    pp.style.height = kbUp ? fullViewportHeight + 'px' : '';
     stage.style.height = '';
     stage.style.transform = 'translate(-50%, -50%) scale(1)';
     var natural = Math.max(stage.offsetHeight, PP_LAYOUT_MIN_HEIGHT);
