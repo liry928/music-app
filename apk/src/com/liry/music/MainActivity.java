@@ -78,6 +78,7 @@ public class MainActivity extends Activity {
     private AlertDialog updateDialog = null;
     private String pendingCoverArtist = null;
     private int pendingCoverSlot = 0;
+    private volatile boolean dirScanRunning = false;
     private String pendingPlaylistCoverId = null;
 
     private static final List<String> AUDIO_EXT = Arrays.asList(
@@ -797,6 +798,38 @@ public class MainActivity extends Activity {
                 AppLog.e("Scan", "扫描失败: " + e, e);
                 return "{}";
             }
+        }
+
+        /** 启动时的后台扫描：不阻塞 JS，扫完回调 window.__onDirScanned(json)。 */
+        @JavascriptInterface
+        public void scanDirAsync() {
+            if (dirScanRunning) return;
+            dirScanRunning = true;
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    String json = "{}";
+                    try {
+                        JSONObject r = SongLibrary.get(MainActivity.this).scan();
+                        SongLibrary.get(MainActivity.this).startFingerprintFill();
+                        if (PlaybackService.isRunning()) PlaybackService.cmd(MainActivity.this, "remapUris", "");
+                        json = r.toString();
+                    } catch (Exception e) {
+                        AppLog.e("Scan", "异步扫描失败: " + e, e);
+                    }
+                    final String out = json;
+                    uiHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            dirScanRunning = false;
+                            try {
+                                webView.evaluateJavascript("window.__onDirScanned && window.__onDirScanned("
+                                        + jsQuote(out) + ");", null);
+                            } catch (Exception ignored) {}
+                        }
+                    });
+                }
+            }, "dir-scan").start();
         }
 
         @JavascriptInterface

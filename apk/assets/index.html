@@ -2675,9 +2675,13 @@
   }
 
   function refreshDir(silent) {
+    var res = null;
+    try { res = JSON.parse(AndroidMusic.scanDir() || '{}'); } catch(e) { res = null; }
+    applyScanResult(res, silent);
+  }
+  // 扫描结果统一处理：启动时的异步扫描和手动刷新都走这里
+  function applyScanResult(res, silent) {
     try {
-      var res = null;
-      try { res = JSON.parse(AndroidMusic.scanDir() || '{}'); } catch(e) { res = null; }
       if (!res || !(res.songs instanceof Array)) { if (!silent) toast('读取目录失败'); return; }
       allSongs = res.songs;
       missingSongs = res.missing instanceof Array ? res.missing : [];
@@ -2982,7 +2986,10 @@
     var route = hubPage === 'home' ? (page === 'home' ? 'home' : page) : hubPage;
     var hide = (route === 'settings' || route === 'manage');
     bar.style.display = hide ? 'none' : '';
-    if (curUri) ensureEmbeddedCover(curUri);
+    if (curUri) {
+      ensureEmbeddedCover(curUri);
+      fillArtist(curUri);   // 重启后歌手缓存是空的：补读歌手，读到后 __onArtist 会刷新小圆盘
+    }
     var c = curUri ? coverFor(curUri) : MUSIC_DEFAULT_COVER;
     if (disc.getAttribute('src') !== c) disc.setAttribute('src', c);
     disc.style.objectPosition = curUri ? focusCss(coverFocusFor(curUri)) : '';
@@ -3790,7 +3797,7 @@
     var onTap = batchOn ? "toggleSel('" + jsq(sid) + "')" : opts.onPlay;
     var more = batchOn ? '' : '<button class="more-btn" aria-label="更多" onclick="event.stopPropagation();' + opts.menu + '">' + ICON_MORE + '</button>';
     var au = (!missing && uri) ? ' data-au="' + esc(uri) + '"' : '';
-    return '<div class="song-item' + (isCur ? ' active' : '') + (on ? ' selected' : '') + (missing ? ' gone' : '') + '" onclick="' + onTap + '">' +
+    return '<div class="song-item' + (isCur ? ' active' : '') + (on ? ' selected' : '') + (missing ? ' gone' : '') + '" data-sid="' + esc(sid) + '" onclick="' + onTap + '">' +
       lead +
       '<div class="song-info"><div class="song-name"><span class="ttl">' + esc(name) + '</span>' + tag + '</div>' +
       '<div class="song-artist"' + au + '>' + esc(artist) + '</div></div>' +
@@ -4319,8 +4326,24 @@
     syncChrome();
   }
   function toggleSel(sid) {
-    if (batchSel[sid]) delete batchSel[sid]; else batchSel[sid] = true;
-    renderRows();
+    var on = !batchSel[sid];
+    if (on) batchSel[sid] = true; else delete batchSel[sid];
+    // 只改这一行的勾选样式，不整表重建（大列表勾选更快）
+    var row = null;
+    var items = document.querySelectorAll('#listBody .song-item');
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].getAttribute('data-sid') === sid) { row = items[i]; break; }
+    }
+    if (row) {
+      row.classList.toggle('selected', on);
+      var pick = row.querySelector('.pick');
+      if (pick) {
+        pick.classList.toggle('on', on);
+        pick.innerHTML = on ? CHECK_SMALL : '';
+      }
+    } else {
+      renderRows();
+    }
     updateBatchCnt();
   }
   function updateBatchCnt() {
@@ -5715,7 +5738,7 @@
         "cmd('playAt','" + b + "')", "cmd('removeBase','" + jsq(base[b]) + "')");
     }
     if (!base.length) {
-      html = '<div class="empty">播放列表是空的<br>在「全部歌曲」或歌单里点一首歌就开始播放</div>';
+      html = '<div class="empty">播放列表是空的</div>';
     }
     list.innerHTML = html;
     scrollQueueToCurrent();
@@ -5884,14 +5907,26 @@
     loadArtistCovers();
     loadCoverFocus();
     ensureFav();
-    refreshDir(true);      // 无论有没有选目录都扫一次，让 JS 的 sid 与歌曲库对齐
     window.addEventListener('scroll', function(){
       if (page !== 'home') updateNavTitleState();
     }, { passive: true });
     hydratePlEditName();
     requestAnimationFrame(spinFrame);
     renderHome(); renderProfile(); updateListenTime(); updatePlayer(); syncChrome();
+    // 先显示缓存里的歌单/个人主页，再放后台扫目录，扫完回调刷新
+    startDirScan();
   }
+  function startDirScan() {
+    if (AndroidMusic.scanDirAsync) {
+      try { AndroidMusic.scanDirAsync(); return; } catch(e) {}
+    }
+    refreshDir(true);      // 老版本没有异步扫描接口时退回同步
+  }
+  window.__onDirScanned = function(raw) {
+    var res = null;
+    try { res = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch(e) { res = null; }
+    applyScanResult(res, true);
+  };
   boot();
 </script>
 </body>
