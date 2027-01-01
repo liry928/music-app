@@ -440,7 +440,7 @@
       --text-3: #a8a8a8;
       --shadow-soft: 0 6px 16px rgba(0, 0, 0, 0.035);
       --shadow-icon: 0 4px 10px rgba(0, 0, 0, 0.045), 0 1px 2px rgba(0, 0, 0, 0.03);
-      --header-h: 72px;
+      --header-h: 60px;
       --bottom-h: 76px;
     }
 
@@ -481,7 +481,7 @@
       align-items: center;
       justify-content: space-between;
       min-height: var(--header-h);
-      padding: calc(env(safe-area-inset-top) + 14px) 20px 12px 24px;
+      padding: calc(env(safe-area-inset-top) + 10px) 20px 8px 24px;
       background: rgba(243, 243, 243, 0.9);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
@@ -490,7 +490,7 @@
 
     .topbar-title {
       margin: 0;
-      font-size: 30px;
+      font-size: 26px;
       line-height: 1.1;
       font-weight: 700;
       letter-spacing: -0.5px;
@@ -659,10 +659,15 @@
     }
 
     .playlist-actions .icon-btn {
-      width: 43px;
-      height: 43px;
+      width: 38px;
+      height: 38px;
       color: #6f6f73;
     }
+
+    /* 主页自己的按钮改小，其它页面（设置/管理页的返回、关闭等）保持原尺寸 */
+    .playlist-actions .icon-btn svg { width: 21px; height: 21px; }
+    #pageHome .topbar .icon-btn { width: 38px; height: 38px; }
+    #pageHome .topbar .icon-btn svg { width: 21px; height: 21px; }
 
     .playlist-body {
       display: grid;
@@ -2358,6 +2363,7 @@
   var missingSongs = [];    // 已失效歌曲 [{sid,uri,name,size,missing:1}]
   var songsBySid = {};      // sid -> song
   var songsByOldUri = {};   // 旧 uri（含改名前的 prevUri）-> sid
+  var songsByRel = {};      // 相对路径（备份里存的是相对路径）-> sid
   var playlists = [];        // [{id,name,sids:[]}]
   var openPlId = null;
   var page = 'home';         // home | all | pl
@@ -2619,9 +2625,10 @@
     var s = songsBySid[sid];
     return (s && !s.missing) ? s.uri : '';
   }
-  // old:<uri> 占位在歌曲库里找不到时的显示名
+  // old:<uri> / pend:<rel> 占位在歌曲库里找不到时的显示名
   function oldUriName(sid) {
     if (sid && sid.indexOf('old:') === 0) return fallbackName(sid.slice(4));
+    if (sid && sid.indexOf('pend:') === 0) return fallbackName(sid.slice(5));
     return '未知歌曲';
   }
   function sidName(sid) {
@@ -2714,6 +2721,7 @@
   function rebuildSongMaps() {
     songsBySid = {};
     songsByOldUri = {};
+    songsByRel = {};
     sidCache = {};
     var i, s;
     for (i = 0; i < allSongs.length; i++) {
@@ -2722,6 +2730,7 @@
       songsBySid[s.sid] = s;
       if (s.uri) songsByOldUri[s.uri] = s.sid;
       if (s.prevUri) songsByOldUri[s.prevUri] = s.sid;
+      if (s.rel) songsByRel[s.rel] = s.sid;
     }
     for (i = 0; i < missingSongs.length; i++) {
       s = missingSongs[i];
@@ -2730,6 +2739,7 @@
       songsBySid[s.sid] = s;
       if (s.uri) songsByOldUri[s.uri] = s.sid;
       if (s.prevUri) songsByOldUri[s.prevUri] = s.sid;
+      if (s.rel) songsByRel[s.rel] = s.sid;
     }
   }
 
@@ -2788,7 +2798,7 @@
     if (page !== 'home') renderListPage();
     updateListenTime();
     updatePlayer();
-    saveUi();
+    // 恢复后不自动回写备份：等下次扫描认回缺失歌曲或用户真正修改时再写
     var nm = document.getElementById('homeNick');
     if (nm) nm.textContent = nickname || '我的音乐';
     loadProfileImages();
@@ -2848,6 +2858,10 @@
         if (v && v.indexOf('old:') === 0) {
           var real = songsByOldUri[v.slice(4)];
           if (real) { p.sids[k] = real; changed = true; }
+        }
+        if (v && v.indexOf('pend:') === 0) {
+          var real2 = songsByRel[v.slice(5)];
+          if (real2) { p.sids[k] = real2; changed = true; }
         }
       }
       if (p.uris && p.uris.length) {
@@ -3436,44 +3450,68 @@
   }
   // 管理页歌单拖动排序：只从右侧拖动图标开始，经过相邻行一半时交换；松手保存
   var manageDrag = null;
+  var manageDragAutoTimer = null;
+  var manageDragEndAt = 0;
   function startManageDrag(e, handle) {
     if (e.button && e.button !== 0) return;
     var row = handle.parentNode;
     var list = document.getElementById('manageList');
     if (!row || !list) return;
     e.preventDefault();
-    manageDrag = { row: row, list: list, lastY: e.clientY };
+    var rect = row.getBoundingClientRect();
+    manageDrag = { row: row, list: list, lastY: e.clientY, grabOffset: e.clientY - rect.top, translate: 0 };
     row.classList.add('dragging');
     document.addEventListener('pointermove', onManageDragMove);
     document.addEventListener('pointerup', endManageDrag);
     document.addEventListener('pointercancel', endManageDrag);
     try { handle.setPointerCapture(e.pointerId); } catch(err) {}
   }
+  // 靠近屏幕上下边缘时自动滚动，让拖动能覆盖到列表外的行
+  function startManageAutoScroll() {
+    if (manageDragAutoTimer) return;
+    manageDragAutoTimer = setInterval(function(){
+      if (!manageDrag) return;
+      var y = manageDrag.lastY;
+      var h = window.innerHeight || 720;
+      var edge = 70;
+      var dy = 0;
+      if (y < edge) dy = -(edge - y) / 3;
+      else if (y > h - edge) dy = (y - (h - edge)) / 3;
+      if (!dy) return;
+      var before = window.scrollY;
+      window.scrollBy(0, dy);
+      if (window.scrollY === before) return;
+      onManageDragMove({ clientY: manageDrag.lastY });
+    }, 16);
+  }
   function onManageDragMove(e) {
     if (!manageDrag) return;
-    manageDrag.lastY = e.clientY;
-    var row = manageDrag.row;
-    var rows = [];
-    var kids = manageDrag.list.querySelectorAll('.manage-row');
-    for (var i = 0; i < kids.length; i++) rows.push(kids[i]);
-    var idx = rows.indexOf(row);
-    if (idx < 0) return;
-    // 往下：越过下一行的中线就交换
-    if (idx < rows.length - 1) {
-      var next = rows[idx + 1];
-      var r = next.getBoundingClientRect();
-      if (e.clientY > r.top + r.height / 2) {
-        manageDrag.list.insertBefore(next, row);
-        return;
+    var st = manageDrag;
+    st.lastY = e.clientY;
+    startManageAutoScroll();
+    var row = st.row, list = st.list;
+    // 越过相邻行一半就交换（一次移动可能跨多行）
+    for (var guard = 0; guard < 50; guard++) {
+      var kids = list.querySelectorAll('.manage-row');
+      var rows = [];
+      for (var i = 0; i < kids.length; i++) rows.push(kids[i]);
+      var idx = rows.indexOf(row);
+      if (idx < 0) break;
+      if (idx < rows.length - 1) {
+        var nr = rows[idx + 1].getBoundingClientRect();
+        if (e.clientY > nr.top + nr.height / 2) { list.insertBefore(rows[idx + 1], row); continue; }
       }
-    }
-    if (idx > 0) {
-      var prev = rows[idx - 1];
-      var p = prev.getBoundingClientRect();
-      if (e.clientY < p.top + p.height / 2) {
-        manageDrag.list.insertBefore(row, prev);
+      if (idx > 0) {
+        var pr = rows[idx - 1].getBoundingClientRect();
+        if (e.clientY < pr.top + pr.height / 2) { list.insertBefore(row, rows[idx - 1]); continue; }
       }
+      break;
     }
+    // 被拖的行跟着手指走：先算它不带 transform 时的布局位置，再反推位移
+    var r = row.getBoundingClientRect();
+    var layoutTop = r.top - st.translate;
+    st.translate = e.clientY - st.grabOffset - layoutTop;
+    row.style.transform = 'translateY(' + st.translate + 'px)';
   }
   function endManageDrag(e) {
     if (!manageDrag) return;
@@ -3481,8 +3519,11 @@
     document.removeEventListener('pointermove', onManageDragMove);
     document.removeEventListener('pointerup', endManageDrag);
     document.removeEventListener('pointercancel', endManageDrag);
+    if (manageDragAutoTimer) { clearInterval(manageDragAutoTimer); manageDragAutoTimer = null; }
     manageDrag.row.classList.remove('dragging');
+    manageDrag.row.style.transform = '';
     manageDrag = null;
+    manageDragEndAt = Date.now();
     applyManageOrder(list);
   }
   function applyManageOrder(list) {
@@ -3521,8 +3562,8 @@
     for (var i = 0; i < list.length; i++) {
       var p = list[i];
       var cover = plCoverHtml(p.id, 'c' + ((i + 2) % 3 + 1), 'music');
-      html += '<div class="manage-row" data-id="' + esc(p.id) + '">' +
-        '<button class="check-dot playlist-check" type="button" aria-pressed="false" aria-label="选择 ' + esc(p.name) + '" onclick="toggleManageOne(\'' + jsq(p.id) + '\')">' + CHECK + '</button>' +
+      html += '<div class="manage-row" data-id="' + esc(p.id) + '" onclick="manageRowClick(event,this)">' +
+        '<button class="check-dot playlist-check" type="button" aria-pressed="false" aria-label="选择 ' + esc(p.name) + '">' + CHECK + '</button>' +
         cover.replace('class="playlist-cover ', 'class="manage-cover playlist-cover ') +
         '<span class="manage-meta"><span class="manage-name">' + esc(p.name) + '</span>' +
         '<span class="manage-subtitle">' + p.sids.length + '首</span></span>' +
@@ -3538,6 +3579,13 @@
   function toggleManageOne(id) {
     if (manageSel[id]) delete manageSel[id]; else manageSel[id] = true;
     renderManage();
+  }
+  // 点整行就打勾（圆圈只是显示）；按在拖动图标上、或刚拖动完不算点击
+  function manageRowClick(e, row) {
+    if (manageDrag || Date.now() - manageDragEndAt < 250) return;
+    var t = e.target;
+    if (t && t.closest && t.closest('.drag-handle')) return;
+    toggleManageOne(row.getAttribute('data-id'));
   }
   function toggleManageAll() {
     var list = managedPlaylists();
@@ -3912,7 +3960,7 @@
       var msg;
       if (kw) msg = '没有找到歌曲<br>换个关键词试试';
       else if (page === 'all') msg = '还没有读取到歌曲<br>到个人主页选择音频文件夹';
-      else msg = '这个歌单还是空的<br>点下方「添加」把歌曲加进来';
+      else msg = '这个歌单还是空的';
       body.innerHTML = '<div class="empty">' + msg + '</div>';
       return;
     }

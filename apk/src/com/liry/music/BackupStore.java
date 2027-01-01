@@ -125,7 +125,9 @@ class BackupStore {
                     JSONArray songs = new JSONArray();
                     if (sids != null) {
                         for (int k = 0; k < sids.length(); k++) {
-                            String rel = lib.relForSid(sids.optString(k, ""));
+                            String sid = sids.optString(k, "");
+                            String rel = lib.relForSid(sid);
+                            if (rel.isEmpty() && sid.startsWith("pend:")) rel = sid.substring(5);
                             if (!rel.isEmpty()) songs.put(rel);
                         }
                     }
@@ -149,6 +151,7 @@ class BackupStore {
             while (it.hasNext()) {
                 String sid = it.next();
                 String rel = lib.relForSid(sid);
+                if (rel.isEmpty() && sid.startsWith("pend:")) rel = sid.substring(5);
                 JSONObject v = stats.optJSONObject(sid);
                 if (v == null || rel.isEmpty()) continue;
                 bst.put(rel, v);
@@ -236,8 +239,10 @@ class BackupStore {
                     JSONArray songs = bp.optJSONArray("songs");
                     if (songs != null) {
                         for (int k = 0; k < songs.length(); k++) {
-                            String sid = lib.sidForRel(songs.optString(k, ""));
-                            if (sid.isEmpty()) continue;
+                            String rel = songs.optString(k, "");
+                            String sid = lib.sidForRel(rel);
+                            if (sid.isEmpty()) sid = "pend:" + rel;
+                            if (rel.isEmpty()) continue;
                             boolean dup = false;
                             for (int q = 0; q < sids.length(); q++) if (sid.equals(sids.optString(q, ""))) { dup = true; break; }
                             if (!dup) { sids.put(sid); songCount++; }
@@ -269,7 +274,8 @@ class BackupStore {
                     String rel = it.next();
                     JSONObject v = bst.optJSONObject(rel);
                     String sid = lib.sidForRel(rel);
-                    if (v == null || sid.isEmpty()) continue;
+                    if (v == null) continue;
+                    if (sid.isEmpty()) sid = "pend:" + rel;
                     newStats.put(sid, v);
                 }
             }
@@ -303,6 +309,7 @@ class BackupStore {
             if (PlaybackService.isRunning()) {
                 PlaybackService.cmd(ctx, "setAllowShare", b.optBoolean("allowShare", false) ? "1" : "0");
             }
+            H.removeCallbacks(WRITE);   // 恢复前扫描排队的那次自动写回也算数，一并取消
 
             JSONObject res = new JSONObject();
             res.put("ok", true);
