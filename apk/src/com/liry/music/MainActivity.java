@@ -71,6 +71,9 @@ public class MainActivity extends Activity {
 
     private WebView webView;
     private View splashView;
+    private WebView splashWebView;
+    private boolean splashLoaded = false;
+    private boolean pageReady = false;
     private SharedPreferences prefs;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private boolean isCheckingUpdate = false;
@@ -144,13 +147,26 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         FrameLayout splash = new FrameLayout(this);
         splash.setBackgroundColor(Color.parseColor("#f4f5f7"));
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(R.mipmap.ic_launcher);
-        int size = Math.round(96 * getResources().getDisplayMetrics().density);
-        splash.addView(icon, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+        WebView splashWeb = new WebView(this);
+        splashWeb.setBackgroundColor(Color.parseColor("#D9DAE0"));
+        WebSettings ss = splashWeb.getSettings();
+        ss.setJavaScriptEnabled(true);
+        ss.setAllowFileAccess(true);
+        ss.setBlockNetworkLoads(true);   // 启动页纯本地，不联网
+        splash.addView(splashWeb, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         root.addView(splash, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         splashView = splash;
+        splashWebView = splashWeb;
+        splashWeb.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                splashLoaded = true;
+                hideSplashIfReady();
+            }
+        });
+        splashWeb.loadUrl("file:///android_asset/splash.html");
         setContentView(root);
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
@@ -223,9 +239,26 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 首屏已就绪且启动页本身已加载完，才淡出启动页；任一未到先等着。 */
+    private void hideSplashIfReady() {
+        if (splashView == null || !pageReady || !splashLoaded) return;
+        final View v = splashView;
+        splashView = null;
+        v.animate().alpha(0f).setDuration(220).withEndAction(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    v.setVisibility(View.GONE);
+                    if (splashWebView != null) { splashWebView.destroy(); splashWebView = null; }
+                } catch (Exception ignored) {}
+            }
+        }).start();
+    }
+
     @Override
     protected void onDestroy() {
         try { unregisterReceiver(stateReceiver); } catch (Exception ignored) {}
+        try { if (splashWebView != null) { splashWebView.destroy(); splashWebView = null; } } catch (Exception ignored) {}
         super.onDestroy();
     }
 
@@ -1121,15 +1154,8 @@ public class MainActivity extends Activity {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    if (splashView == null) return;
-                    final View v = splashView;
-                    splashView = null;
-                    v.animate().alpha(0f).setDuration(220).withEndAction(new Runnable() {
-                        @Override
-                        public void run() {
-                            try { v.setVisibility(View.GONE); } catch (Exception ignored) {}
-                        }
-                    }).start();
+                    pageReady = true;
+                    hideSplashIfReady();
                 }
             });
         }
