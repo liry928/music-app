@@ -31,7 +31,11 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.view.Gravity;
+import android.view.View;
 import android.view.ViewTreeObserver;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -66,6 +70,7 @@ public class MainActivity extends Activity {
     private static final long MANUAL_CHECK_COOLDOWN_MS = 2500L;
 
     private WebView webView;
+    private View splashView;
     private SharedPreferences prefs;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private boolean isCheckingUpdate = false;
@@ -131,7 +136,22 @@ public class MainActivity extends Activity {
         AppLog.i("App", "启动 " + currentVersionName());
 
         webView = new WebView(this);
-        setContentView(webView);
+        webView.setBackgroundColor(Color.parseColor("#f4f5f7"));
+        // 启动背景：纯色底 + 应用图标，盖在 WebView 上面；首屏画好后由 JS 通知淡出
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.parseColor("#f4f5f7"));
+        root.addView(webView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        FrameLayout splash = new FrameLayout(this);
+        splash.setBackgroundColor(Color.parseColor("#f4f5f7"));
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.mipmap.ic_launcher);
+        int size = Math.round(96 * getResources().getDisplayMetrics().density);
+        splash.addView(icon, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+        root.addView(splash, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        splashView = splash;
+        setContentView(root);
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -1094,6 +1114,55 @@ public class MainActivity extends Activity {
                     catch (Exception e) { AppLog.e("Cover", "选择图片失败: " + e, e); toast("无法选择图片"); }
                 }
             });
+        }
+
+        @JavascriptInterface
+        public void onPageReady() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (splashView == null) return;
+                    final View v = splashView;
+                    splashView = null;
+                    v.animate().alpha(0f).setDuration(220).withEndAction(new Runnable() {
+                        @Override
+                        public void run() {
+                            try { v.setVisibility(View.GONE); } catch (Exception ignored) {}
+                        }
+                    }).start();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String removeArtistCoverRel(final String artist, int slot) {
+            if (artist == null || artist.isEmpty() || slot < 1 || slot > 2) return "";
+            try {
+                JSONObject relMap = readJsonMap(BackupStore.PREF_ARTIST_COVER_REL);
+                JSONObject rv = relMap.optJSONObject(artist);
+                if (rv != null) {
+                    rv.remove("c" + slot);
+                    prefs.edit().putString(BackupStore.PREF_ARTIST_COVER_REL, relMap.toString()).apply();
+                }
+                JSONObject legacy = readCoverMap();
+                JSONObject lv = legacy.optJSONObject(artist);
+                if (lv != null) {
+                    String oldFn = lv.optString("c" + slot, "");
+                    if (!oldFn.isEmpty()) { deleteCoverFile(oldFn); lv.remove("c" + slot); }
+                    writeCoverMap(legacy);
+                }
+                JSONObject foc = readJsonMap("artist_cover_focus");
+                JSONObject fv = foc.optJSONObject(artist);
+                if (fv != null) {
+                    fv.remove("c" + slot);
+                    prefs.edit().putString("artist_cover_focus", foc.toString()).apply();
+                }
+                BackupStore.scheduleWrite(MainActivity.this);
+                return "1";
+            } catch (Exception e) {
+                AppLog.e("Cover", "删除歌手封面失败: " + e, e);
+                return "";
+            }
         }
 
         @JavascriptInterface

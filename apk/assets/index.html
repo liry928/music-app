@@ -58,6 +58,11 @@
   .ac-row { display: flex; align-items: center; gap: 12px; padding: 10px 18px; }
   .ac-name { flex: 1; font-size: 15px; color: #1a1a1c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ac-pair { display: flex; gap: 10px; flex-shrink: 0; }
+  .ac-slot-wrap { position: relative; flex-shrink: 0; }
+  .ac-slot-del { position: absolute; top: -3px; right: -3px; z-index: 2; width: 20px; height: 20px; border: none;
+                 border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; display: grid; place-items: center;
+                 padding: 0; cursor: pointer; }
+  .ac-slot-del svg { width: 11px; height: 11px; }
   .ac-slot { width: 58px; height: 58px; border-radius: 50%; border: 1px dashed #c7c7cc; background: #fff;
              overflow: hidden; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center;
              font-size: 11px; color: #8e8e93; }
@@ -579,6 +584,7 @@
 
     .avatar {
       flex: 0 0 auto;
+      position: relative;
       display: grid;
       place-items: center;
       width: 64px;
@@ -589,6 +595,8 @@
     }
 
     .avatar img {
+      position: absolute;
+      inset: 0;
       display: block;
       width: 100%;
       height: 100%;
@@ -715,10 +723,12 @@
 
     .playlist-cover {
       flex: 0 0 auto;
+      position: relative;
       display: grid;
       place-items: center;
       width: 50px;
       height: 50px;
+      overflow: hidden;
       border-radius: 12px;
       box-shadow: 0 4px 10px rgba(0, 0, 0, 0.07);
     }
@@ -1065,6 +1075,7 @@
     }
 
     .manage-cover {
+      position: relative;
       display: grid;
       place-items: center;
       width: 58px;
@@ -1678,7 +1689,7 @@
     .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .hero-name { pointer-events: auto; cursor: pointer; }
     .hero-signature { pointer-events: auto; cursor: pointer; }
-    .playlist-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .playlist-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
     .playlist-cover.all { background: linear-gradient(140deg, #5b8cff, #3a6df0); }
     .playlist-cover.fav { background: linear-gradient(135deg, #FF95A5 0%, #FF8F9E 50%, #FF8490 100%); }
     .playlist-cover.c1 { background: linear-gradient(140deg, #ff8f9c, #ff5c6c); }
@@ -2461,7 +2472,7 @@
   }
   function focusStyleExtra(s) {
     var f = parseFocus(s);
-    return f ? ';object-position:' + f.x + '% ' + f.y + '%' : '';
+    return f ? ' style="object-position:' + f.x + '% ' + f.y + '%"' : '';
   }
   function coverFocusOverflow() {
     var fr = document.getElementById('cfFrame'), img = document.getElementById('cfImg');
@@ -4925,12 +4936,18 @@
       h += '<div class="ac-row">' +
         '<div class="ac-name">' + esc(a) + '</div>' +
         '<div class="ac-pair">' +
-          '<button class="ac-slot" onclick="pickArtistCover(\'' + jsq(a) + '\',1)">' +
-            (pair[0] ? '<img src="' + esc(pair[0]) + '" alt=""' + focusAttr(artistCoverFocus[a] && artistCoverFocus[a].c1) + '>' : '<span>封面 1</span>') +
-          '</button>' +
-          '<button class="ac-slot" onclick="pickArtistCover(\'' + jsq(a) + '\',2)">' +
-            (pair[1] ? '<img src="' + esc(pair[1]) + '" alt=""' + focusAttr(artistCoverFocus[a] && artistCoverFocus[a].c2) + '>' : '<span>封面 2</span>') +
-          '</button>' +
+          '<span class="ac-slot-wrap">' +
+            '<button class="ac-slot" onclick="pickArtistCover(\'' + jsq(a) + '\',1)">' +
+              (pair[0] ? '<img src="' + esc(pair[0]) + '" alt=""' + focusAttr(artistCoverFocus[a] && artistCoverFocus[a].c1) + '>' : '<span>封面 1</span>') +
+            '</button>' +
+            (pair[0] ? '<button class="ac-slot-del" type="button" aria-label="删除歌手封面" onclick="event.stopPropagation();removeArtistCover(\'' + jsq(a) + '\',1)">' + ic('close') + '</button>' : '') +
+          '</span>' +
+          '<span class="ac-slot-wrap">' +
+            '<button class="ac-slot" onclick="pickArtistCover(\'' + jsq(a) + '\',2)">' +
+              (pair[1] ? '<img src="' + esc(pair[1]) + '" alt=""' + focusAttr(artistCoverFocus[a] && artistCoverFocus[a].c2) + '>' : '<span>封面 2</span>') +
+            '</button>' +
+            (pair[1] ? '<button class="ac-slot-del" type="button" aria-label="删除歌手封面" onclick="event.stopPropagation();removeArtistCover(\'' + jsq(a) + '\',2)">' + ic('close') + '</button>' : '') +
+          '</span>' +
         '</div></div>';
     }
     h += '<div class="opt" onclick="openArtistNewSheet()">' + ic('listplus') + '<span>添加歌手…</span></div>';
@@ -4988,6 +5005,22 @@
     } catch(e) { artistCovers[name] = artistCovers[name] || { c1: '', c2: '' }; }
     if (inp) { inp.value = ''; inp.blur(); }
     closeArtistNewSheet();
+  }
+  // 删除某个歌手某一槽位的封面（只清这个槽位和它的焦点）
+  function removeArtistCover(artist, slot) {
+    if (!AndroidMusic.removeArtistCoverRel) { toast('当前版本不支持'); return; }
+    var ok = '';
+    try { ok = AndroidMusic.removeArtistCoverRel(artist, slot); } catch(e) { ok = ''; }
+    if (ok !== '1') { toast('删除封面失败'); return; }
+    if (artistCoverRels[artist]) delete artistCoverRels[artist]['c' + slot];
+    if (artistCovers[artist]) artistCovers[artist]['c' + slot] = '';
+    if (artistCoverFocus[artist]) delete artistCoverFocus[artist]['c' + slot];
+    loadArtistCovers();
+    refreshArtistCoverSheet();
+    if (AndroidMusic.cmd) AndroidMusic.cmd('refreshArt', '');
+    if (!coverBusy) updateCoverImages();
+    updateMiniFab();
+    toast('已删除封面');
   }
   function pickArtistCover(artist, slot) { pickArtistCoverImpl(artist, slot, false); }
   function pickArtistCoverImpl(artist, slot, forcePick) {
@@ -5961,6 +5994,8 @@
     hydratePlEditName();
     requestAnimationFrame(spinFrame);
     renderHome(); renderProfile(); updateListenTime(); updatePlayer(); syncChrome();
+    // 首屏已画好：通知原生收掉启动背景
+    try { if (AndroidMusic.onPageReady) AndroidMusic.onPageReady(); } catch(e) {}
     // 先显示缓存里的歌单/个人主页，再放后台扫目录，扫完回调刷新
     startDirScan();
   }
