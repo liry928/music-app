@@ -5994,8 +5994,10 @@
     hydratePlEditName();
     requestAnimationFrame(spinFrame);
     renderHome(); renderProfile(); updateListenTime(); updatePlayer(); syncChrome();
-    // 首屏已画好：通知原生收掉启动背景
-    try { if (AndroidMusic.onPageReady) AndroidMusic.onPageReady(); } catch(e) {}
+    // 等首屏真正画出来（两帧）后再通知原生收掉启动图
+    requestAnimationFrame(function(){ requestAnimationFrame(function(){
+      try { if (AndroidMusic.onPageReady) AndroidMusic.onPageReady(); } catch(e) {}
+    }); });
     // 先显示缓存里的歌单/个人主页，再放后台扫目录，扫完回调刷新
     startDirScan();
   }
